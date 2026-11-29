@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Radio protoboard layout</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* VOICE: bench sheet, calm and exact; you solder from it with a hot iron in one hand.
+   IDEA: the board's own silkscreen and a wiring checklist taped beside it.
+   PICTURE: the ElectroCookie board, true to its grid, with every part and wire on it.
+   COLOUR and TYPE: the board's blue and gold, wire colours by net; IBM Plex Sans + Mono for hole refs.
+   LAYOUT: board first, full width; then rules, connector pinouts, and the tick-off wire list. */
+:root{color-scheme:light dark;--bg:light-dark(#f6f7f9,#0f1318);--ink:light-dark(#141a22,#e6ebf1);--mute:light-dark(#5a6573,#9aa6b4);--line:light-dark(#d9dee5,#28313c);--card:light-dark(#fff,#161c23);--warn:light-dark(#fff3e0,#2a2114);--warnb:light-dark(#f0a33a,#b27a26)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px);max-width:1400px;margin:0 auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 6px;text-wrap:balance}
+h2{font-size:22px;margin:0 0 12px}
+p{max-width:75ch;margin:0 0 10px}
+.mute{color:var(--mute);font-size:14px}
+code,.ref{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:14px}
+.fig{overflow-x:auto;border-radius:14px;background:light-dark(#e9edf2,#0a0d11);padding:10px}
+.fig svg{display:block;min-width:960px;width:100%;height:auto}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.chip{font:600 14px/1 "IBM Plex Sans",sans-serif;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:0 14px;min-height:40px;display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+.chip i{width:14px;height:14px;border-radius:50%;display:inline-block;border:1px solid #0006}
+.chip[aria-pressed=true]{outline:2px solid var(--ink)}
+.chip:focus-visible,input:focus-visible{outline:3px solid #3e8bff;outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px}
+.card h3{margin:0 0 6px;font-size:17px}
+.card ul{margin:0;padding-left:20px}.card li{margin:4px 0}
+.warn{background:var(--warn);border-color:var(--warnb)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute);font-weight:600}
+tr.done td{opacity:.45;text-decoration:line-through}
+tr.hot td{background:light-dark(#fff7cc,#2b2a14)}
+td input{width:22px;height:22px;margin:0;accent-color:#2e7d32}
+.sw{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;border:1px solid #0006;vertical-align:baseline}
+.grp td{background:light-dark(#eef1f5,#1b222b);font-weight:700;font-size:14px}
+.pins{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}
+.pins table{font-size:14px}
+svg text{font-family:"IBM Plex Sans",sans-serif}
+.wire{cursor:pointer}
+svg.dim .wire:not(.lit){opacity:.12}
+.progress{font-weight:600}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:6.5em;margin-inline-start:-7em;color:var(--mute)}.stack td:empty{display:none}.grp td{padding-inline-start:0}.grp td::before{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<div class="band">
+  <h1>Radio protoboard: parts and wiring</h1>
+  <p class="mute">ElectroCookie full-size board, component side up. Columns 1–63 left to right, rows J–F on top and E–A below; each half-column of 5 holes is one connected strip. Hole refs read like <span class="ref">F12</span> (row F, column 12). Click a net to highlight it, or hover a row in the wire list.</p>
+  <div class="bar" id="legend"></div>
+  <div class="bar">
+    <button class="chip" id="bodies" aria-pressed="true">Show module bodies</button>
+    <span class="mute" style="align-self:center">Solid wires: short hops on top. Dashed: insulated wire on the back.</span>
+  </div>
+  <div class="fig"><svg id="board" role="img" aria-label="Protoboard layout with ESP32, amp, RTC, connectors and wires"></svg></div>
+</div>
+
+<div class="band">
+  <div class="grid">
+    <div class="card warn">
+      <h3>Check before you solder</h3>
+      <ul>
+        <li><b>Pin order.</b> The ESP32 map assumes the usual DevKitC-1 / YD-ESP32-S3 order (left header 3V3, 3V3, RST, 4, 5 … 14, 5V, G). Compare it with your board's silkscreen first.</li>
+        <li><b>Header spacing.</b> Measure your board's two pin rows. 1.0" apart: headers in rows J and B. 0.9" apart: J and C. Every other hole on this sheet stays the same.</li>
+        <li><b>Rails.</b> Meter each rail end to end. Then check what the little "power jumper" pads at the ends connect. <b>Don't bridge them</b>: here the two + rails carry 5V and 3V3.</li>
+        <li><b>J1 ground pins.</b> Confirm on the USB-C breakout which pins are GND and which are CC. A CC pin tied to ground bypasses the 5.1 kΩ resistors, and C-to-C chargers may then give no power.</li>
+        <li><b>Amp and module pin orders</b> vary by seller. The wire list goes by signal name, so if yours differ, keep the signal and move the hole.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Rules for this kind of board</h3>
+      <ul>
+        <li>Every 5-hole strip is one node. A module's header must lie <b>along a row</b> (one pin per column), never down a column.</li>
+        <li>Parts on top, wires on the back. Bare wire only where it touches nothing else; otherwise insulated: 26–30 AWG for signals, <b>22 AWG for the 5V and ground path</b> (J1, J2, amp).</li>
+        <li>Solder everything under the ESP32 before plugging it in. Female headers lift it ~8.5 mm, so C3 fits underneath.</li>
+        <li>Keep the USB D+/D− wires together and the same length, and twist the pair in the cable to the jack.</li>
+        <li>Rails: top outer <b>GND</b>, top inner <b>5V</b>, bottom inner <b>GND</b>, bottom outer <b>3V3</b>.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Before first power-up</h3>
+      <ul>
+        <li>ESP32 out. Meter for shorts: 5V–GND, 3V3–GND, 5V–3V3.</li>
+        <li>Power through J1 and switch on: 5V rail should read ~5.0 V, 3V3 rail 0 V (it comes from the ESP32).</li>
+        <li>Switch off, plug in the ESP32, power up: 3V3 rail ~3.3 V.</li>
+        <li><b>One power source at a time.</b> To flash through the ESP32's own USB port, turn SW1 off first. Flashing through the front jack (J1, on the native USB pins) needs SW1 on, since the jack is then the power source too.</li><li>Use a 5V, 2A or better charger: loud bass pulls current spikes that a computer port can't supply.</li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div class="band">
+  <h2>Connector pinouts</h2>
+  <p class="mute">JST-XH 2.54 mm suits this grid: polarised, and it latches. Pin 1 is the leftmost pin on the board. The cable maps each pin to the module's own label.</p>
+  <div class="pins" id="pins"></div>
+</div>
+
+<div class="band">
+  <h2>Build list <span class="progress" id="prog"></span></h2>
+  <p class="mute">Ticks are saved in this browser only. Work top to bottom: parts first, then power, then each subsystem, testing as you go.</p>
+  <table class="stack" id="list"><thead><tr><th>Done</th><th>#</th><th>What</th><th>From</th><th>To</th><th>How</th></tr></thead><tbody></tbody></table>
+  <div class="grid" style="margin-top:16px">
+    <div class="card"><h3>Part notes</h3><ul>
+      <li><b>Speaker:</b> to the amp's + and − outputs only. Never ground either wire.</li>
+      <li><b>RTC:</b> CR2032, with the charging resistor marked "201" removed. SQW and 32K stay unconnected.</li>
+      <li><b>Encoder:</b> 3V3 only. On 5V its pull-ups would put 5V on the GPIOs.</li>
+      <li><b>Volume pot:</b> if it works backwards, swap the two end wires at J7.</li>
+      <li><b>Round TFT BLK:</b> wired to GPIO 14, which the firmware drives for brightness (<code>kTftBacklight</code>). Leave J4 pin 8 open if you want the backlight always on.</li>
+      <li><b>Native USB:</b> the ESP32's own native-USB port shares GPIO 19/20 with J1. Use one at a time.</li>
+    </ul></div>
+  </div>
+  <p class="mute" style="margin-top:14px">Not on the board: the speaker (to the amp's own output terminal), and the off-board modules on their cables. Keep the TFT cable short (≤15 cm); if the dial speckles, lower <code>kTftSpiHz</code> in <code>Pins.h</code>. The SD card runs at 4 MHz, so its cable is not critical.</p>
+</div>
+
+<script>
+{
+const P=20, OX=2.7, VB_W=68*P, VB_H=20.5*P;
+const ROWY={T0:0.9,T1:1.9,J:4.5,I:5.5,H:6.5,G:7.5,F:8.5,E:11.5,D:12.5,C:13.5,B:14.5,A:15.5,B1:18.6,B0:19.6};
+const RAIL={T0:'top GND rail',T1:'top 5V rail',B1:'bottom GND rail',B0:'bottom 3V3 rail'};
+const X=c=>(c-1+OX)*P, Y=r=>(typeof r==='number'?r:ROWY[r])*P;
+const NETS={gnd:['Ground','#2a2a2a'],v5:['5V','#ff3b30'],v33:['3V3','#ff9f1a'],sd:['SD card','#34d17a'],i2s:['I2S audio','#b77cff'],tft:['Round TFT','#38c6f4'],i2c:['I2C (OLED, RTC)','#ffe14a'],enc:['Encoder','#ff6fb8'],pot:['Volume pot','#d29a63'],usb:['USB data','#5fe0c8'],ctl:['Boot / reset','#e8e8e8']};
+const ref=([c,r])=>RAIL[r]?`${RAIL[r]} @${c}`:`${r}${c}`;
+
+// ESP32 pins: index i (0..21) sits at column 22-i. Top header = left header J1, bottom = J3.
+const TOPP=['3V3','3V3','RST','4','5','6','7','15','16','17','18','8','3','46','9','10','11','12','13','14','5V','GND'];
+const BOTP=['GND','TX','RX','1','2','42','41','40','39','38','37','36','35','0','45','48','47','21','20','19','GND','GND'];
+
+const CONN=[
+ {id:'J1',name:'USB-C front jack',short:'USB-C',row:'J',c0:53,pins:['VBUS in','GND','D+','D−'],to:['breakout VBUS','breakout GND (not a CC pin)','breakout D+','breakout D−']},
+ {id:'J2',name:'Power switch SW1',short:'SW1',row:'J',c0:59,pins:['to SW1','from SW1'],to:['pot switch, either tag','pot switch, other tag']},
+ {id:'J3',name:'Micro SD module',row:'J',c0:27,pins:['GND','5V','MISO','MOSI','SCK','CS'],to:['GND','VCC','MISO','MOSI','SCK','CS']},
+ {id:'J4',name:'Round TFT (GC9A01)',row:'A',c0:27,pins:['GND','3V3','SCL','SDA','RST','DC','CS','BLK'],to:['GND','VCC','SCL','SDA','RST/RES','DC','CS','BLK/BL']},
+ {id:'J5',name:'OLED (SSD1306)',row:'A',c0:37,pins:['GND','3V3','SCL','SDA'],to:['GND','VCC','SCK','SDA']},
+ {id:'J6',name:'Rotary encoder',row:'A',c0:50,pins:['CLK','DT','SW','3V3','GND'],to:['CLK','DT','SW','+','GND']},
+ {id:'J7',name:'Volume pot',row:'A',c0:57,pins:['3V3','Wiper','GND'],to:['top end','middle tag','bottom end (switch-click end)']},
+];
+const MODS=[
+ {id:'U2',name:'MAX98357A amp',row:'F',c0:40,pins:['G','V','BCL','LRC','DIN'],body:[38.5,45.5,0.6,8.9],label:'Amp (body over rails, speaker terminal at the edge)'},
+ {id:'U3',name:'DS3231 RTC (ZS-042)',row:'E',c0:42,pins:['32K','SQW','SCL','SDA','VCC','GND'],stand:true,label:'RTC, stands up on its right-angle header'},
+];
+const SMALL=[
+ {id:'R1',kind:'res',a:[9,'A'],b:[9,'B0'],val:'10 kΩ',what:'GPIO0 pull-up to 3V3 (stand it up)'},
+ {id:'C1',kind:'cap',a:[47,'T1'],b:[47,'T0'],val:'1000 µF 16 V',what:'Amp bulk cap across the 5V/GND rails, + to 5V, striped − to GND'},
+ {id:'C2',kind:'cap',a:[48,'T1'],b:[48,'T0'],val:'100 nF ceramic',what:'Amp HF decoupling, beside C1 across the 5V/GND rails; either way round'},
+ {id:'C3',kind:'cap',a:[28,'G'],b:[27,'G'],val:'100 µF 16 V',what:'SD bulk cap (47–220 µF fine), + on G28 (5V), striped − on G27'},
+ {id:'C5',kind:'cap',a:[20,'F'],b:[22,'E'],val:'4.7–10 µF',what:'EN reset delay: F20 (EN) to E22 (GND). Lay it flat under the ESP32; electrolytic + to EN'},
+ {id:'C4',kind:'cap',a:[58,'C'],b:[59,'C'],val:'0.1 µF',what:'Pot wiper filter, C58 to C59'},
+];
+
+// Wires. route: hop = straight, lane = down into the centre channel and across, arc = short curve, pts = custom.
+const W=[
+ ['Power and ground'],
+ {net:'gnd',a:[1,'I'],b:[1,'T0'],r:'hop',s:'back',n:'ESP32 GND to top GND rail'},
+ {net:'v5',a:[2,'I'],b:[2,'T1'],r:'hop',s:'back',n:'ESP32 5VIN to top 5V rail'},
+ {net:'gnd',a:[1,'A'],b:[1,'B1'],r:'hop',s:'top',n:'ESP32 GND to bottom GND rail'},
+ {net:'gnd',a:[22,'A'],b:[22,'B1'],r:'hop',s:'top',n:'ESP32 GND to bottom GND rail'},
+ {net:'v33',a:[22,'G'],b:[24,'B0'],r:'pts',pts:[[22,7.5],[23.5,7.5],[23.5,19.6],[24,19.6]],s:'back',n:'ESP32 3V3 to bottom 3V3 rail'},
+ {net:'gnd',a:[63,'T0'],b:[63,'B1'],r:'pts',pts:[[63,0.9],[63.6,0.9],[63.6,18.6],[63,18.6]],s:'back',n:'Tie the two GND rails at the right end',g:22},
+ {net:'v5',a:[53,'I'],b:[59,'I'],r:'arc',s:'back',n:'USB VBUS out to the switch',g:22},
+ {net:'v5',a:[60,'I'],b:[60,'T1'],r:'hop',s:'back',n:'Switched 5V onto the 5V rail',g:22},
+ {net:'gnd',a:[54,'I'],b:[54,'T0'],r:'hop',s:'back',n:'USB GND to top GND rail',g:22},
+ {net:'usb',a:[4,'E'],b:[55,'F'],r:'lane',s:'back',n:'GPIO20 to D+ (native USB)'},
+ {net:'usb',a:[3,'E'],b:[56,'F'],r:'lane',s:'back',n:'GPIO19 to D− (native USB)'},
+ ['SD card (J3)'],
+ {net:'gnd',a:[27,'I'],b:[27,'T0'],r:'hop',s:'back',n:'J3 GND'},
+ {net:'v5',a:[28,'I'],b:[28,'T1'],r:'hop',s:'back',n:'J3 5V'},
+ {net:'sd',a:[12,'F'],b:[29,'F'],r:'lane',s:'back',n:'GPIO18 to MISO'},
+ {net:'sd',a:[13,'F'],b:[30,'F'],r:'lane',s:'back',n:'GPIO17 to MOSI'},
+ {net:'sd',a:[14,'F'],b:[31,'F'],r:'lane',s:'back',n:'GPIO16 to SCK'},
+ {net:'sd',a:[15,'F'],b:[32,'F'],r:'lane',s:'back',n:'GPIO15 to CS'},
+ ['Audio amp (U2)'],
+ {net:'gnd',a:[40,'G'],b:[40,'T0'],r:'hop',s:'back',n:'Amp G (under the amp: back side)',g:22},
+ {net:'v5',a:[41,'G'],b:[41,'T1'],r:'hop',s:'back',n:'Amp V',g:22},
+ {net:'i2s',a:[18,'F'],b:[42,'G'],r:'lane',s:'back',n:'GPIO5 to BCL'},
+ {net:'i2s',a:[17,'F'],b:[43,'G'],r:'lane',s:'back',n:'GPIO6 to LRC'},
+ {net:'i2s',a:[16,'F'],b:[44,'G'],r:'lane',s:'back',n:'GPIO7 to DIN'},
+ ['Round TFT (J4)'],
+ {net:'gnd',a:[27,'B'],b:[27,'B1'],r:'hop',s:'back',n:'J4 GND'},
+ {net:'v33',a:[28,'B'],b:[28,'B0'],r:'hop',s:'back',n:'J4 3V3'},
+ {net:'tft',a:[14,'E'],b:[29,'E'],r:'lane',s:'back',n:'GPIO39 to SCL'},
+ {net:'tft',a:[15,'E'],b:[30,'E'],r:'lane',s:'back',n:'GPIO40 to SDA'},
+ {net:'tft',a:[5,'E'],b:[31,'E'],r:'lane',s:'back',n:'GPIO21 to RST'},
+ {net:'tft',a:[16,'E'],b:[32,'E'],r:'lane',s:'back',n:'GPIO41 to DC'},
+ {net:'tft',a:[17,'E'],b:[33,'E'],r:'lane',s:'back',n:'GPIO42 to CS'},
+ {net:'tft',a:[3,'F'],b:[34,'E'],r:'lane',s:'back',n:'GPIO14 to BLK'},
+ ['I2C: OLED (J5) and RTC (U3)'],
+ {net:'gnd',a:[37,'B'],b:[37,'B1'],r:'hop',s:'back',n:'J5 GND'},
+ {net:'v33',a:[38,'B'],b:[38,'B0'],r:'hop',s:'back',n:'J5 3V3'},
+ {net:'i2c',a:[8,'F'],b:[39,'E'],r:'lane',s:'back',n:'GPIO9 to SCL'},
+ {net:'i2c',a:[11,'F'],b:[40,'E'],r:'lane',s:'back',n:'GPIO8 to SDA'},
+ {net:'i2c',a:[39,'D'],b:[44,'D'],r:'arc',s:'back',n:'SCL on to the RTC'},
+ {net:'i2c',a:[40,'C'],b:[45,'C'],r:'arc',s:'back',n:'SDA on to the RTC'},
+ {net:'v33',a:[46,'B'],b:[46,'B0'],r:'hop',s:'back',n:'RTC VCC'},
+ {net:'gnd',a:[47,'B'],b:[47,'B1'],r:'hop',s:'back',n:'RTC GND'},
+ ['Encoder (J6) and volume pot (J7)'],
+ {net:'enc',a:[6,'F'],b:[50,'E'],r:'lane',s:'back',n:'GPIO11 to CLK'},
+ {net:'enc',a:[5,'F'],b:[51,'E'],r:'lane',s:'back',n:'GPIO12 to DT'},
+ {net:'enc',a:[4,'F'],b:[52,'E'],r:'lane',s:'back',n:'GPIO13 to SW'},
+ {net:'v33',a:[53,'B'],b:[53,'B0'],r:'hop',s:'back',n:'J6 3V3'},
+ {net:'gnd',a:[54,'B'],b:[54,'B1'],r:'hop',s:'back',n:'J6 GND'},
+ {net:'v33',a:[57,'B'],b:[57,'B0'],r:'hop',s:'back',n:'J7 pot top end'},
+ {net:'pot',a:[19,'F'],b:[58,'E'],r:'lane',s:'back',n:'GPIO4 to wiper'},
+ {net:'gnd',a:[59,'B'],b:[59,'B1'],r:'hop',s:'back',n:'J7 pot bottom end'},
+];
+const wires=W.filter(w=>!Array.isArray(w));
+wires.forEach((w,i)=>w.id='w'+(i+1));
+
+// Lanes in the centre channel: top-to-top wires highest, bottom-to-bottom lowest, nested spans kept apart.
+{
+ const lanes=wires.filter(w=>w.r==='lane');
+ const top=r=>'JIHGF'.includes(r);
+ const grp=w=>top(w.a[1])&&top(w.b[1])?0:(!top(w.a[1])&&!top(w.b[1])?2:1);
+ const span=w=>Math.abs(w.b[0]-w.a[0]);
+ const g0=lanes.filter(w=>grp(w)===0).sort((a,b)=>span(a)-span(b));
+ const g1=lanes.filter(w=>grp(w)===1).sort((a,b)=>span(a)-span(b));
+ const g2=lanes.filter(w=>grp(w)===2).sort((a,b)=>span(b)-span(a));
+ const order=[...g0,...g1,...g2], n=order.length;
+ order.forEach((w,i)=>w.lane=8.85+i*(2.3/(n-1)));
+}
+
+const path=w=>{
+ const [x1,y1,x2,y2]=[X(w.a[0]),Y(w.a[1]),X(w.b[0]),Y(w.b[1])];
+ if(w.r==='lane'){const L=w.lane*P;return `M${x1} ${y1}V${L}H${x2}V${y2}`}
+ if(w.r==='arc'){const up=Y(w.a[1])<Y('E')?-1:1;return `M${x1} ${y1}Q${(x1+x2)/2} ${y1+up*0.9*P} ${x2} ${y2}`}
+ if(w.r==='pts')return 'M'+w.pts.map(([c,r])=>`${X(c)} ${r*P}`).join('L');
+ return `M${x1} ${y1}L${x2} ${y2}`;
+};
+
+const s=[];
+s.push(`<defs><linearGradient id="pcb" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1f5ea8"/><stop offset="1" stop-color="#174a88"/></linearGradient></defs>`);
+s.push(`<rect x="1" y="1" width="${VB_W-2}" height="${VB_H-2}" rx="${1.2*P}" fill="url(#pcb)" stroke="#0e3361" stroke-width="2"/>`);
+// rails
+for(const r of ['T0','T1','B1','B0']){
+ const v5=r==='T1',v3=r==='B0',gnd=r==='T0'||r==='B1';
+ s.push(`<line x1="${X(1)-6}" x2="${X(63)+6}" y1="${Y(r)}" y2="${Y(r)}" stroke="${v5?'#ff3b30':v3?'#ff9f1a':'#0b0b0b'}" stroke-opacity=".55" stroke-width="7" stroke-linecap="round"/>`);
+ s.push(`<text x="${X(1)-26}" y="${Y(r)+4}" font-size="10" fill="#ffe9a8" text-anchor="end">${gnd?'GND':v5?'5V':'3V3'}</text>`);
+}
+// strips
+for(let c=1;c<=63;c++){
+ s.push(`<line x1="${X(c)}" x2="${X(c)}" y1="${Y('J')}" y2="${Y('F')}" stroke="#0d3a70" stroke-width="5" stroke-linecap="round"/>`);
+ s.push(`<line x1="${X(c)}" x2="${X(c)}" y1="${Y('E')}" y2="${Y('A')}" stroke="#0d3a70" stroke-width="5" stroke-linecap="round"/>`);
+ if(c===1||c%5===0){s.push(`<text x="${X(c)}" y="${0.5*P}" font-size="9" fill="#ffe9a8" text-anchor="middle">${c}</text><text x="${X(c)}" y="${20.3*P}" font-size="9" fill="#ffe9a8" text-anchor="middle">${c}</text>`)}
+ for(const r of Object.keys(ROWY))s.push(`<circle cx="${X(c)}" cy="${Y(r)}" r="4.2" fill="#d9a93a"/><circle cx="${X(c)}" cy="${Y(r)}" r="1.7" fill="#3a2a08"/>`);
+}
+for(const r of 'JIHGFEDCBA')s.push(`<text x="${X(1)-14}" y="${Y(r)+3.5}" font-size="10" fill="#ffe9a8" text-anchor="middle">${r}</text>`);
+// mounting holes
+for(const [c,y] of [[0.55,10],[32,10],[63.45,10]])s.push(`<circle cx="${X(c)}" cy="${y*P}" r="${0.65*P}" fill="#f2e6c4" stroke="#b08a2a" stroke-width="2"/><circle cx="${X(c)}" cy="${y*P}" r="${0.32*P}" fill="#10161d"/>`);
+
+// wires
+const wireSvg=wires.map(w=>{const col=NETS[w.net][1],d=path(w),wd=w.g===22?4:2.6;
+ return `<g class="wire" data-id="${w.id}" data-net="${w.net}"><path d="${d}" fill="none" stroke="#0a0f16" stroke-width="${wd+2.4}" stroke-linejoin="round" stroke-linecap="round"/><path d="${d}" fill="none" stroke="${col}" stroke-width="${wd}" stroke-linejoin="round" stroke-linecap="round" ${w.s==='back'?'stroke-dasharray="7 4"':''}/><circle cx="${X(w.a[0])}" cy="${Y(w.a[1])}" r="3.4" fill="${col}" stroke="#0a0f16"/><circle cx="${X(w.b[0])}" cy="${Y(w.b[1])}" r="3.4" fill="${col}" stroke="#0a0f16"/><title>${w.id}: ${ref(w.a)} → ${ref(w.b)} — ${w.n}</title></g>`}).join('');
+
+// module bodies (toggle)
+const b=[];
+b.push(`<g id="bodylayer">`);
+b.push(`<rect x="${X(-0.8)}" y="${3.7*P}" width="${X(24.6)-X(-0.8)}" height="${11.6*P}" rx="6" fill="#111" fill-opacity=".55" stroke="#000" stroke-width="2"/>`);
+b.push(`<rect x="${X(-1.75)}" y="${7.3*P}" width="${0.9*P}" height="${1.8*P}" fill="#bfc6cf" stroke="#555"/><rect x="${X(-1.75)}" y="${10.9*P}" width="${0.9*P}" height="${1.8*P}" fill="#bfc6cf" stroke="#555"/>`);
+b.push(`<text x="${X(-0.1)}" y="${10.15*P}" font-size="10" fill="#fff" transform="rotate(-90 ${X(-0.1)} ${10.15*P})" text-anchor="middle">USB</text>`);
+b.push(`<rect x="${X(22.2)}" y="${4.4*P}" width="${X(24.4)-X(22.2)}" height="${10.2*P}" fill="#9aa3ad" fill-opacity=".35" stroke="#cfd5dc" stroke-dasharray="4 3"/>`);
+b.push(`<text x="${X(12)}" y="${9.75*P}" font-size="15" font-weight="700" fill="#fff" text-anchor="middle">ESP32-S3 DevKitC-1 on female headers</text>`);
+b.push(`<text x="${X(12)}" y="${10.75*P}" font-size="11" fill="#dfe6ee" text-anchor="middle">USB ports face the left edge; antenna end (shaded) at column 23–24, keep metal away</text>`);
+TOPP.forEach((l,i)=>b.push(`<text x="${X(22-i)}" y="${5.08*P}" font-size="8.5" fill="#fff" text-anchor="middle">${l==='GND'?'G':l}</text>`));
+BOTP.forEach((l,i)=>b.push(`<text x="${X(22-i)}" y="${14.12*P}" font-size="8.5" fill="#fff" text-anchor="middle">${l==='GND'?'G':l}</text>`));
+const amp=MODS[0];
+b.push(`<rect x="${X(amp.body[0])}" y="${amp.body[2]*P}" width="${X(amp.body[1])-X(amp.body[0])}" height="${(amp.body[3]-amp.body[2])*P}" rx="4" fill="#5b2a86" fill-opacity=".6" stroke="#2d0f48" stroke-width="2"/>`);
+b.push(`<rect x="${X(40.6)}" y="${0.25*P}" width="${X(43.4)-X(40.6)}" height="${1.2*P}" fill="#2a8f4a" stroke="#0d3"/><text x="${X(42)}" y="${3.15*P}" font-size="10" fill="#fff" text-anchor="middle">Amp U2</text><text x="${X(42)}" y="${1.05*P}" font-size="8" fill="#fff" text-anchor="middle">SPK</text>`);
+b.push(`</g>`);
+
+// connectors, modules, small parts
+const parts=[];
+for(const c of CONN){
+ const top=c.row==='J', n=c.pins.length, y=Y(c.row);
+ parts.push(`<rect x="${X(c.c0)-0.5*P}" y="${y-0.55*P}" width="${n*P}" height="${1.1*P}" rx="3" fill="#f4f1ea" fill-opacity=".9" stroke="#222" stroke-width="1.5"/>`);
+ c.pins.forEach((p,i)=>parts.push(`<rect x="${X(c.c0+i)-3}" y="${y-3}" width="6" height="6" fill="#333"/>`));
+ parts.push(`<text x="${X(c.c0)+(n-1)*P/2}" y="${top?y-0.85*P:y+1.35*P}" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">${c.id} ${c.short||c.name}</text>`);
+}
+for(const m of MODS){
+ const y=Y(m.row), n=m.pins.length;
+ if(m.stand)parts.push(`<rect x="${X(m.c0)-0.7*P}" y="${y-0.45*P}" width="${(n+0.4)*P}" height="${0.9*P}" rx="2" fill="#0d6b3a" stroke="#06331b" stroke-width="2"/><text x="${X(m.c0)+(n-1)*P/2}" y="${y-0.75*P}" font-size="10" font-weight="700" fill="#fff" text-anchor="middle">U3 RTC (standing)</text>`);
+ m.pins.forEach((p,i)=>parts.push(`<rect x="${X(m.c0+i)-3}" y="${y-3}" width="6" height="6" fill="#f5d36b" stroke="#000"/>`));
+}
+for(const p of SMALL){
+ const [x1,y1,x2,y2]=[X(p.a[0]),Y(p.a[1]),X(p.b[0]),Y(p.b[1])], mx=(x1+x2)/2, my=(y1+y2)/2, ang=Math.atan2(y2-y1,x2-x1)*180/Math.PI;
+ const body=p.kind==='res'?`<rect x="-9" y="-3.5" width="18" height="7" rx="3" fill="#e6c79a" stroke="#000"/>`:`<rect x="-6" y="-5" width="12" height="10" rx="2" fill="${p.id==='C4'||p.id==='C2'?'#e9b646':'#1b3d8f'}" stroke="#000"/>`;
+ parts.push(`<g><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#d8d8d8" stroke-width="1.6"/><g transform="translate(${mx} ${my}) rotate(${ang})">${body}</g><text x="${mx+9}" y="${my-7}" font-size="10" font-weight="700" fill="#fff">${p.id}</text></g>`);
+}
+
+const svg=document.getElementById('board');
+svg.setAttribute('viewBox',`0 0 ${VB_W} ${VB_H}`);
+svg.innerHTML=s.join('')+`<g id="wl">${wireSvg}</g>`+b.join('')+parts.join('');
+// bodies sit under parts but over wires; dashed back-side wires still show through the translucent ESP32.
+
+// legend + net highlight
+let litNet=null;
+const leg=document.getElementById('legend');
+leg.innerHTML=Object.entries(NETS).map(([k,[n,c]])=>`<button class="chip" data-net="${k}" aria-pressed="false"><i style="background:${c}"></i>${n}</button>`).join('');
+const light=(fn)=>{svg.classList.toggle('dim',!!fn);svg.querySelectorAll('.wire').forEach(g=>g.classList.toggle('lit',!!fn&&fn(g)))};
+leg.addEventListener('click',e=>{const bt=e.target.closest('.chip');if(!bt)return;const k=bt.dataset.net;litNet=litNet===k?null:k;
+ leg.querySelectorAll('.chip').forEach(c=>c.setAttribute('aria-pressed',c.dataset.net===litNet));light(litNet&&(g=>g.dataset.net===litNet));});
+const bodies=document.getElementById('bodies');
+bodies.addEventListener('click',()=>{const on=bodies.getAttribute('aria-pressed')!=='true';bodies.setAttribute('aria-pressed',on);document.getElementById('bodylayer').style.display=on?'':'none'});
+
+// pinout tables
+const esc=t=>String(t).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+const srcOf=(c,i)=>{const col=c.c0+i;const w=wires.find(w=>(w.b[0]===col&&'JIHGF'.includes(w.b[1])===(c.row==='J'))&&w.r==='lane');
+ return w?(w.n.split(' to ')[0]):(c.pins[i].match(/GND|3V3|5V/)?c.pins[i]+' rail':'')};
+document.getElementById('pins').innerHTML=CONN.map(c=>`<div class="card"><h3>${c.id} ${esc(c.name)}</h3><p class="mute" style="margin:0 0 6px">Row ${c.row}, columns ${c.c0}–${c.c0+c.pins.length-1}</p><table><thead><tr><th>Pin</th><th>Board side</th><th>Cable to</th></tr></thead><tbody>${c.pins.map((p,i)=>`<tr><td class="ref">${i+1} · ${c.row}${c.c0+i}</td><td>${esc(p)}${srcOf(c,i)&&!/rail|GND|3V3|5V/.test(p)?` <span class="mute">(${esc(srcOf(c,i))})</span>`:''}</td><td>${esc(c.to[i])}</td></tr>`).join('')}</tbody></table></div>`).join('');
+
+// build list
+let done={};try{done=JSON.parse(localStorage.getItem('radio-proto-done')||'{}')}catch(e){}
+const rows=[];let k=0;
+const partRows=[
+ {id:'p1',what:'ESP32 female headers, 2 × 22',from:'J1–J22',to:'B1–B22 (or C1–C22 for 0.9")',how:'Solder the headers, not the board; plug the ESP32 in last'},
+ ...CONN.map(c=>({id:'p-'+c.id,what:`${c.id} ${c.name}, ${c.pins.length}-pin`,from:`${c.row}${c.c0}`,to:`${c.row}${c.c0+c.pins.length-1}`,how:'Latch facing the board edge'})),
+ {id:'p-U2',what:'U2 MAX98357A amp on a 5-pin header',from:'F40 (G)',to:'F44 (DIN)',how:'Do its rail hops (G40, G41) and I2S wires first; body lies over the rails'},
+ {id:'p-U3',what:'U3 DS3231 RTC on its right-angle header',from:'E42 (32K)',to:'E47 (GND)',how:'Stands up; battery side facing out so the CR2032 can be swapped'},
+ ...SMALL.map(p=>({id:'p-'+p.id,what:`${p.id} ${p.val}`,from:ref(p.a),to:ref(p.b),how:p.what})),
+];
+rows.push(`<tr class="grp"><td colspan="6">Parts</td></tr>`);
+for(const p of partRows)rows.push(`<tr data-k="${p.id}"><td><input type="checkbox" aria-label="done" ${done[p.id]?'checked':''}></td><td>${++k}</td><td>${esc(p.what)}</td><td class="ref">${esc(p.from)}</td><td class="ref">${esc(p.to)}</td><td>${esc(p.how)}</td></tr>`);
+for(const w of W){
+ if(Array.isArray(w)){rows.push(`<tr class="grp"><td colspan="6">${esc(w[0])}</td></tr>`);continue}
+ rows.push(`<tr data-k="${w.id}" data-w="${w.id}"><td><input type="checkbox" aria-label="done" ${done[w.id]?'checked':''}></td><td>${++k}</td><td><span class="sw" style="background:${NETS[w.net][1]}"></span>${esc(w.n)}</td><td class="ref">${esc(ref(w.a))}</td><td class="ref">${esc(ref(w.b))}</td><td>${w.s==='back'?'Back, insulated':'Top, short hop'}${w.g===22?', 22 AWG':''}</td></tr>`);
+}
+const tb=document.querySelector('#list tbody');tb.innerHTML=rows.join('');
+const prog=()=>{const all=tb.querySelectorAll('input'),n=[...all].filter(i=>i.checked).length;document.getElementById('prog').textContent=`· ${n} of ${all.length} done`;
+ tb.querySelectorAll('tr[data-k]').forEach(r=>r.classList.toggle('done',r.querySelector('input').checked))};
+prog();
+tb.addEventListener('change',e=>{const r=e.target.closest('tr');done[r.dataset.k]=e.target.checked;try{localStorage.setItem('radio-proto-done',JSON.stringify(done))}catch(_){}prog()});
+tb.addEventListener('mouseover',e=>{const r=e.target.closest('tr[data-w]');tb.querySelectorAll('.hot').forEach(x=>x.classList.remove('hot'));if(!r)return;r.classList.add('hot');light(g=>g.dataset.id===r.dataset.w)});
+tb.addEventListener('mouseleave',()=>{tb.querySelectorAll('.hot').forEach(x=>x.classList.remove('hot'));light(litNet&&(g=>g.dataset.net===litNet))});
+svg.addEventListener('click',e=>{const g=e.target.closest('.wire');if(!g)return;const r=tb.querySelector(`tr[data-w="${g.dataset.id}"]`);if(r){r.scrollIntoView({behavior:'smooth',block:'center'});tb.querySelectorAll('.hot').forEach(x=>x.classList.remove('hot'));r.classList.add('hot')}});
+}
+</script>
+</body>
+</html>
