@@ -271,8 +271,8 @@ b.push(`<text x="${X(12)}" y="${10.75*P}" font-size="11" fill="#dfe6ee" text-anc
 TOPP.forEach((l,i)=>b.push(`<text x="${X(22-i)}" y="${5.08*P}" font-size="8.5" fill="#fff" text-anchor="middle">${l==='GND'?'G':l}</text>`));
 BOTP.forEach((l,i)=>b.push(`<text x="${X(22-i)}" y="${14.12*P}" font-size="8.5" fill="#fff" text-anchor="middle">${l==='GND'?'G':l}</text>`));
 const amp=MODS[0];
-b.push(`<rect x="${X(amp.body[0])}" y="${amp.body[2]*P}" width="${X(amp.body[1])-X(amp.body[0])}" height="${(amp.body[3]-amp.body[2])*P}" rx="4" fill="#5b2a86" fill-opacity=".6" stroke="#2d0f48" stroke-width="2"/>`);
-b.push(`<rect x="${X(40.6)}" y="${0.25*P}" width="${X(43.4)-X(40.6)}" height="${1.2*P}" fill="#2a8f4a" stroke="#0d3"/><text x="${X(42)}" y="${3.15*P}" font-size="10" fill="#fff" text-anchor="middle">Amp U2</text><text x="${X(42)}" y="${1.05*P}" font-size="8" fill="#fff" text-anchor="middle">SPK</text>`);
+b.push(`<rect x="${X(amp.body[0])}" y="${amp.body[2]*P}" width="${X(amp.body[1])-X(amp.body[0])}" height="${(amp.body[3]-amp.body[2])*P}" rx="5" fill="#6a2fa0" fill-opacity=".82" stroke="#e2c6ff" stroke-width="2.5"/>`);
+b.push(`<rect x="${X(40.5)}" y="${0.2*P}" width="${X(43.5)-X(40.5)}" height="${1.3*P}" rx="2" fill="#2a8f4a" stroke="#bff5cf" stroke-width="1.5"/><text x="${X(42)}" y="${1.1*P}" font-size="10" font-weight="700" fill="#fff" text-anchor="middle">SPEAKER + −</text><text x="${X(42)}" y="${3.6*P}" font-size="15" font-weight="700" fill="#fff" text-anchor="middle">U2 AMP</text><text x="${X(42)}" y="${4.75*P}" font-size="11" fill="#f1e4ff" text-anchor="middle">MAX98357A</text>`);
 b.push(`</g>`);
 
 // connectors, modules, small parts
@@ -286,6 +286,7 @@ for(const c of CONN){
 for(const m of MODS){
  const y=Y(m.row), n=m.pins.length;
  if(m.stand)parts.push(`<rect x="${X(m.c0)-0.7*P}" y="${y-0.45*P}" width="${(n+0.4)*P}" height="${0.9*P}" rx="2" fill="#0d6b3a" stroke="#06331b" stroke-width="2"/><text x="${X(m.c0)+(n-1)*P/2}" y="${y-0.75*P}" font-size="10" font-weight="700" fill="#fff" text-anchor="middle">U3 RTC (standing)</text>`);
+ if(!m.stand){parts.push(`<rect x="${X(m.c0)-0.5*P}" y="${y-0.5*P}" width="${n*P}" height="${P}" rx="3" fill="#1a1a1a" stroke="#f5d36b" stroke-width="1.5"/>`);m.pins.forEach((p,i)=>parts.push(`<text x="${X(m.c0+i)}" y="${y-0.8*P}" font-size="9" font-weight="700" fill="#fff" text-anchor="middle">${p}</text>`))}
  m.pins.forEach((p,i)=>parts.push(`<rect x="${X(m.c0+i)-3}" y="${y-3}" width="6" height="6" fill="#f5d36b" stroke="#000"/>`));
 }
 for(const p of SMALL){
