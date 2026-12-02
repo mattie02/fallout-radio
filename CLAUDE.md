@@ -17,7 +17,8 @@ The vibe is a 1940s–50s post-apocalyptic radio, inspired by Fallout. All stati
 | 3 | Big band / jazz | 99.7 | `03_bigband` | Parody ads |
 | 4 | Country / western | 103.1 | `04_country` | Gravelly DJ |
 | 5 | Late Night Talk | 88.9 | `05_talk` | Recordings of the talk show Coast to Coast AM, whole episodes back to back; no DJ, IDs or ads |
-| 6 | Hidden | 107.9 | `99_hidden` | Emergency broadcast / numbers station at the far end of the dial, with a personal message |
+| 6 | Radio Yermo | 101.4 | `06_yermo` | Spanish-language music of the 1940s–50s, back to back; no DJ, IDs or ads |
+| 7 | Hidden | 107.9 | `99_hidden` | Emergency broadcast / numbers station at the far end of the dial, with a personal message |
 
 DJ clips are general chatter, not intros tied to specific songs. Frequencies live in each `station.json`.
 
@@ -160,6 +161,10 @@ MP3 decoding should use the same decoder on both targets (for example, the decod
     schedule.txt
     shows/               # whole talk-show episodes
     whistler/            # radio drama, played by a daily slot
+  06_yermo/
+    station.json
+    schedule.txt
+    music/               # Spanish-language 1940s–50s songs, no breaks
   99_hidden/ ...
 ```
 
