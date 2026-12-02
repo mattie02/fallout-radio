@@ -8,9 +8,15 @@
 // Normal boots keep the native port as USB Serial/JTAG (commands, debugging);
 // only this mode hands the port to TinyUSB.
 
+class Print;
+
 namespace radio {
 
 class Esp32Tft;
+
+// What the last drive session did (card clock, errors, recoveries). Kept
+// across the restart that ends it, lost at power-off.
+void reportUsbDrive(Print& out);
 
 // True if the encoder button is held down right now (at power-on).
 bool usbDriveRequested();

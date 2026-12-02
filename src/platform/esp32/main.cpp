@@ -8,6 +8,7 @@
 //   status                       print time, tuning and what's playing
 //   display                      print stats for both screens
 //   bootlog                      how far this and the previous power-on got
+//   usbdrive                     what the last USB drive session did
 
 #include <Arduino.h>
 
@@ -173,6 +174,8 @@ void runCommand(const char* line) {
         printDisplay();
     } else if (std::strcmp(line, "bootlog") == 0) {
         bootLog.report(*out);
+    } else if (std::strcmp(line, "usbdrive") == 0) {
+        radio::reportUsbDrive(*out);
     } else if (std::strncmp(line, "volume ", 7) == 0) {
         radioApp.setVolume(static_cast<float>(std::atof(line + 7)));
         out->printf("volume %.2f\n", std::atof(line + 7));
@@ -180,7 +183,7 @@ void runCommand(const char* line) {
         radioApp.tuneTo(static_cast<float>(std::atof(line + 5)));
         printStatus();
     } else {
-        out->println("commands: time YYYY-MM-DD HH:MM[:SS] | tune MHZ | volume 0..1 | status | audio | display | bootlog");
+        out->println("commands: time YYYY-MM-DD HH:MM[:SS] | tune MHZ | volume 0..1 | status | audio | display | bootlog | usbdrive");
     }
 }
 

@@ -8,6 +8,9 @@
 #include <atomic>
 #include <cstring>
 
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
+
 #include "diskio.h"
 #include "esp_system.h"
 #include "ff.h"
@@ -42,26 +45,111 @@ struct SdDrive : fs::SDFS {
 constexpr uint32_t kTryHz[] = {16000000, 10000000, 8000000};
 constexpr uint32_t kCheckSectors = 512;  // 256 KB from the start of the card
 
+// What the last drive session did, kept across the restart that ends it (but
+// not a power-off) so `usbdrive` can report it over the serial port.
+struct DriveLog {
+    static constexpr uint32_t kMagic = 0x55534244;  // "USBD"
+    uint32_t magic;
+    uint32_t clockMhz;     // card clock the session ended on
+    uint32_t startMhz;     // card clock the speed check picked
+    uint32_t readKB;
+    uint32_t writtenKB;
+    uint32_t readErrors;   // card reads that failed
+    uint32_t writeErrors;  // card writes that failed
+    uint32_t verifyFails;  // writes that read back different
+    uint32_t recoveries;   // card remounted after an error
+    uint32_t hostErrors;   // errors passed on to the computer
+    uint32_t ejected;
+};
+RTC_NOINIT_ATTR DriveLog lastDrive;
+DriveLog& logged = lastDrive;
+
 USBMSC msc;
 uint8_t drive = 0xFF;
+Esp32Storage* card = nullptr;
+uint32_t clockHz = 0;
 
 // Set by TinyUSB's task, read by the loop below.
 std::atomic<bool> ejected{false};
 std::atomic<uint32_t> bytesRead{0};
 std::atomic<uint32_t> bytesWritten{0};
 
+// Recovery: after a failed transfer the SD library marks the card not ready
+// and refuses everything until it's mounted again. Mounting needs more stack
+// than TinyUSB's 4 KB task has, so its callbacks ask the loop to do it, and
+// wait.
+SemaphoreHandle_t recoverAsk = nullptr;
+SemaphoreHandle_t recoverDone = nullptr;
+std::atomic<bool> recoverOk{false};
+
+bool recover() {
+    xSemaphoreGive(recoverAsk);
+    xSemaphoreTake(recoverDone, portMAX_DELAY);
+    return recoverOk;
+}
+
+// Runs on the loop: remount at the playback clock, which is proven, and stay there.
+void serveRecovery() {
+    if (xSemaphoreTake(recoverAsk, 0) != pdTRUE) return;
+    ++logged.recoveries;
+    Serial.printf("usb drive: card error at %u MHz; remounting at %u MHz\n", clockHz / 1000000,
+                  pins::kSdSpiHz / 1000000);
+    recoverOk = card->remountAt(pins::kSdSpiHz);
+    drive = SdDrive::number();
+    clockHz = pins::kSdSpiHz;
+    logged.clockMhz = clockHz / 1000000;
+    xSemaphoreGive(recoverDone);
+}
+
+bool readSectors(uint32_t lba, uint8_t* buf, uint32_t count) {
+    if (ff_sd_read(drive, buf, lba, count) == RES_OK) return true;
+    ++logged.readErrors;
+    return false;
+}
+
+// Writes, then reads back and compares, so a write that went wrong is caught
+// here rather than found later as a broken song.
+bool writeVerified(uint32_t lba, const uint8_t* buf, uint32_t count) {
+    if (ff_sd_write(drive, buf, lba, count) != RES_OK) {
+        ++logged.writeErrors;
+        return false;
+    }
+    static uint8_t check[8 * kSector];
+    constexpr uint32_t kChunk = sizeof(check) / kSector;
+    for (uint32_t i = 0; i < count; i += kChunk) {
+        const uint32_t n = count - i < kChunk ? count - i : kChunk;
+        if (!readSectors(lba + i, check, n)) return false;
+        if (std::memcmp(check, buf + i * kSector, n * kSector) != 0) {
+            ++logged.verifyFails;
+            return false;
+        }
+    }
+    return true;
+}
+
 // The host moves whole sectors, up to 4 KB per call; `offset` is always 0 then.
+// On an error: remount the card at the playback clock and try once more; if
+// that fails too, the computer gets the error (and says the copy failed).
 int32_t onRead(uint32_t lba, uint32_t offset, void* buffer, uint32_t size) {
     if (offset || size % kSector) return -1;
-    if (ff_sd_read(drive, static_cast<uint8_t*>(buffer), lba, size / kSector) != RES_OK) return -1;
+    auto* buf = static_cast<uint8_t*>(buffer);
+    if (!readSectors(lba, buf, size / kSector) && !(recover() && readSectors(lba, buf, size / kSector))) {
+        ++logged.hostErrors;
+        return -1;
+    }
     bytesRead += size;
+    logged.readKB = bytesRead >> 10;
     return static_cast<int32_t>(size);
 }
 
 int32_t onWrite(uint32_t lba, uint32_t offset, uint8_t* buffer, uint32_t size) {
     if (offset || size % kSector) return -1;
-    if (ff_sd_write(drive, buffer, lba, size / kSector) != RES_OK) return -1;
+    if (!writeVerified(lba, buffer, size / kSector) && !(recover() && writeVerified(lba, buffer, size / kSector))) {
+        ++logged.hostErrors;
+        return -1;
+    }
     bytesWritten += size;
+    logged.writtenKB = bytesWritten >> 10;
     return static_cast<int32_t>(size);
 }
 
@@ -138,6 +226,19 @@ void show(Esp32Tft& screen, Esp32Clock& clock, const char* text, bool busy) {
 
 }  // namespace
 
+void reportUsbDrive(Print& out) {
+    const DriveLog& d = lastDrive;
+    if (d.magic != DriveLog::kMagic) {
+        out.println("usb drive: no session since power-on");
+        return;
+    }
+    out.printf("usb drive: last session %s; card clock %u MHz (picked %u)\n",
+               d.ejected ? "ended by eject" : "ended without eject", d.clockMhz, d.startMhz);
+    out.printf("  read %u KB, wrote %u KB\n", d.readKB, d.writtenKB);
+    out.printf("  card read errors %u, write errors %u, verify failures %u, recoveries %u, errors to computer %u\n",
+               d.readErrors, d.writeErrors, d.verifyFails, d.recoveries, d.hostErrors);
+}
+
 bool usbDriveRequested() {
     pinMode(pins::kEncoderSw, INPUT_PULLUP);
     delay(20);  // let the pull-up settle
@@ -154,8 +255,8 @@ void runUsbDrive(Esp32Tft& screen) {
     Esp32Clock clock;
     clock.begin();
 
-    Esp32Storage card;
-    if (!card.begin()) {
+    Esp32Storage cardStorage;
+    if (!cardStorage.begin()) {
         Serial.println("USB drive mode: no SD card. Switch off, check the card, try again.");
         for (;;) {
             show(screen, clock, "NO SD CARD", false);
@@ -165,7 +266,7 @@ void runUsbDrive(Esp32Tft& screen) {
     drive = SdDrive::number();
     show(screen, clock, "USB DRIVE", true);
     Serial.println("testing card speeds:");
-    const uint32_t hz = pickClock(card);
+    const uint32_t hz = pickClock(cardStorage);
     if (!SD.numSectors()) {
         Serial.println("USB drive mode: lost the card. Switch off and try again.");
         for (;;) {
@@ -174,6 +275,13 @@ void runUsbDrive(Esp32Tft& screen) {
         }
     }
     Serial.printf("card clock: %u MHz\n", hz / 1000000);
+    clockHz = hz;
+    card = &cardStorage;
+    std::memset(&logged, 0, sizeof(logged));
+    logged.magic = DriveLog::kMagic;
+    logged.startMhz = logged.clockMhz = hz / 1000000;
+    recoverAsk = xSemaphoreCreateBinary();
+    recoverDone = xSemaphoreCreateBinary();
     const uint32_t sectors = SD.numSectors();
     Serial.printf("card: %u sectors of %u bytes (%u MB)\n", sectors, SD.sectorSize(),
                   static_cast<unsigned>(static_cast<uint64_t>(sectors) * SD.sectorSize() >> 20));
@@ -192,9 +300,14 @@ void runUsbDrive(Esp32Tft& screen) {
 
     uint32_t lastBytes = 0;
     uint32_t lastReportMs = 0;
+    char label[32];
     while (!ejected) {
+        serveRecovery();
         const uint32_t bytes = bytesRead + bytesWritten;
-        show(screen, clock, "USB DRIVE", bytes != lastBytes);
+        // e.g. "USB DRIVE 16 MHZ"; "ERRORS" once the computer has been told of one
+        std::snprintf(label, sizeof(label), logged.hostErrors ? "USB ERRORS %u MHZ" : "USB DRIVE %u MHZ",
+                      static_cast<unsigned>(clockHz / 1000000));
+        show(screen, clock, label, bytes != lastBytes);
         lastBytes = bytes;
         if (millis() - lastReportMs >= 5000) {
             lastReportMs = millis();
@@ -202,8 +315,13 @@ void runUsbDrive(Esp32Tft& screen) {
                           static_cast<unsigned>(bytesRead >> 20),
                           static_cast<unsigned>(bytesWritten >> 20));
         }
-        delay(250);
+        // Short waits, so a callback waiting on recovery isn't held up long.
+        for (int i = 0; i < 25 && !ejected; ++i) {
+            serveRecovery();
+            delay(10);
+        }
     }
+    logged.ejected = 1;
     Serial.println("USB drive ejected; restarting as a radio.");
     show(screen, clock, "EJECTED", false);
     delay(500);

@@ -83,12 +83,15 @@ Power: a USB-C charger (5V, 2A or more) feeds a USB-C breakout (with 5.1 kΩ CC 
 
 ### USB drive mode
 
-- Hold the encoder button while switching the radio on, with the **native USB port** (not COM) plugged into the computer. The SD card shows up as a USB drive and the round display reads "USB DRIVE" (the dial flashes while data moves). Eject it in Finder and the radio restarts and plays.
-- `platform/esp32/UsbDrive`: TinyUSB mass storage, reading and writing raw card sectors through the SD library. The radio doesn't start, so the computer is the only thing using the card.
-- Normal boots keep the native port as USB Serial/JTAG (serial commands, JTAG debugging). Drive mode hands it to TinyUSB until the next restart; the COM port still prints progress.
-- Slow: the card's SPI bus runs at 4 MHz (`kSdSpiHz`), about 0.3–0.4 MB/s. Fine for a few songs; a full card load is much faster in a card reader.
+- Hold the encoder button while switching the radio on, with the **native USB port** (not COM) plugged into the computer. The SD card shows up as a USB drive and the round display reads e.g. "USB DRIVE 16 MHZ" (the dial flashes while data moves). Eject it in Finder and the radio restarts and plays.
+- `platform/esp32/UsbDrive`: TinyUSB mass storage, moving up to 8 sectors per card command through the SD library's sector I/O. The radio doesn't start, so the computer is the only thing using the card.
+- **Card clock:** playback runs the card at 4 MHz (`kSdSpiHz`). Drive mode tries 16, 10 and 8 MHz at startup and uses the fastest that reads back the same data as 4 MHz, twice. Reads run at about 0.5 MB/s: fine for a few songs; a full card load is much faster in a card reader. Without the faster clock and multi-sector reads, macOS gives up mounting after 20 s while still reading the FAT.
+- **Writes are verified:** each one is read back and compared. On any card error the SD library marks the card not ready until it's remounted, so the loop remounts it at 4 MHz (staying there) and the transfer is tried once more; if that fails too, the computer is told and the copy fails visibly ("USB ERRORS" on the display). Remounting runs on the loop, since TinyUSB's callbacks have only a 4 KB stack.
+- `usbdrive` (serial command, after the eject restart) reports the last session: clock, KB moved, errors, recoveries. Kept in RTC memory, so a power-off clears it.
+- Normal boots keep the native port as USB Serial/JTAG (serial commands, JTAG debugging). Drive mode hands it to TinyUSB; ejecting hands it back before restarting (the switch is in RTC registers, which a software restart keeps).
 - The 5 V rail (and so the SD module) comes through the power switch, so the radio must be switched on; the USB cable alone may not power the card.
 - Don't switch off while copying: a half-written card can be corrupted. Eject first.
+- Measured on the radio (16 GB card, 16 MHz): reads 0.51 MB/s, verified writes 0.27 MB/s, no errors; ejecting brought the serial port back in 3 s. Finder can refuse an eject while Spotlight is still indexing the new drive; wait a moment and eject again.
 
 ### Round TFT display
 
