@@ -1,0 +1,8 @@
+{
+  "name": "Radio Yermo",
+  "frequency": 101.4,
+  "no_repeat_hours": { "music": 6 },
+  "pattern": [
+    { "pick": "music" }
+  ]
+}
