@@ -21,6 +21,7 @@
 #include "platform/esp32/BootLog.h"
 #include "platform/esp32/Esp32Platform.h"
 #include "platform/esp32/Esp32Tft.h"
+#include "platform/esp32/UsbDrive.h"
 
 // minimp3 keeps ~16 KB of scratch on the stack while decoding a frame; the
 // default 8 KB loop task stack overflows (and the board resets) on the first
@@ -222,6 +223,8 @@ void pollSerial() {
 
 void setup() {
     Serial.begin(115200);
+    // Encoder button held at power-on: be a USB drive of the SD card instead.
+    if (radio::usbDriveRequested()) radio::runUsbDrive(tft);
     usbSerial.begin();
     // Watch this task (setup, then loop): a hang restarts the board.
     esp_task_wdt_config_t wdt = {};

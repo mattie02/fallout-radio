@@ -78,8 +78,17 @@ Power: a USB-C charger (5V, 2A or more) feeds a USB-C breakout (with 5.1 kΩ CC 
 ### Controls
 
 - **Volume pot (10k linear, with switch):** clicks the radio on at the bottom of its travel. Firmware reads GPIO 4, averages and applies hysteresis, treats the ends as hard 0% and 100%, and maps position to volume with a logarithmic (perceptual) curve. There is no other volume control.
-- **Rotary encoder:** tuning only. There's no physical dial pointer; the screen is the dial. The last dial position is saved to NVS (ESP32 flash) 3 seconds after tuning stops and restored on boot; the simulator keeps it in `.pio/simulator_dial.txt`. The encoder button is free for another feature.
-- **Power cycling is normal use:** the pot switch cuts all power. Never write to the SD card. Boot fast, then `core/WarmUp` plays `/system/boot.mp3` (a warm-up hum) while the radio fades up through its last 1.5 s; with no file, it's just the fade. The station plays muted underneath, so clock-based stations resume "live" automatically.
+- **Rotary encoder:** tuning only. There's no physical dial pointer; the screen is the dial. The last dial position is saved to NVS (ESP32 flash) 3 seconds after tuning stops and restored on boot; the simulator keeps it in `.pio/simulator_dial.txt`. Holding the encoder button at power-on starts USB drive mode (below); otherwise the button is free for another feature.
+- **Power cycling is normal use:** the pot switch cuts all power. Never write to the SD card while playing (USB drive mode, below, is the one exception, with the radio silent). Boot fast, then `core/WarmUp` plays `/system/boot.mp3` (a warm-up hum) while the radio fades up through its last 1.5 s; with no file, it's just the fade. The station plays muted underneath, so clock-based stations resume "live" automatically.
+
+### USB drive mode
+
+- Hold the encoder button while switching the radio on, with the **native USB port** (not COM) plugged into the computer. The SD card shows up as a USB drive and the round display reads "USB DRIVE" (the dial flashes while data moves). Eject it in Finder and the radio restarts and plays.
+- `platform/esp32/UsbDrive`: TinyUSB mass storage, reading and writing raw card sectors through the SD library. The radio doesn't start, so the computer is the only thing using the card.
+- Normal boots keep the native port as USB Serial/JTAG (serial commands, JTAG debugging). Drive mode hands it to TinyUSB until the next restart; the COM port still prints progress.
+- Slow: the card's SPI bus runs at 4 MHz (`kSdSpiHz`), about 0.3–0.4 MB/s. Fine for a few songs; a full card load is much faster in a card reader.
+- The 5 V rail (and so the SD module) comes through the power switch, so the radio must be switched on; the USB cable alone may not power the card.
+- Don't switch off while copying: a half-written card can be corrupted. Eject first.
 
 ### Round TFT display
 
@@ -216,4 +225,4 @@ Static is **generated in code** (filtered noise), not stored as files.
 - **Talk episode order:** random for now; broadcast order via a `meta.json` arc if wanted.
 - **News strategy:** self-contained clips for now. Possible later: news at the top of the hour, date-triggered bulletins (birthday, Christmas morning), multi-day story arcs. To keep these possible, the prep tool should accept per-clip metadata (category, optional date, optional arc + order).
 - **Dial range and display style:** FM-style 88–108 vs. an AM-style range; what the OLED shows (frequency, station name, signal meter).
-- **Encoder button:** what it should do (e.g. show the station name and time, or a hidden feature).
+- **Encoder button:** what a press should do while playing (e.g. show the station name and time, or a hidden feature). Held at power-on it starts USB drive mode.

@@ -30,6 +30,8 @@ Station rules live in `content/stations/*/station.json`. See [tools/prep/README.
    rsync -av --delete --exclude='.prep.json' --exclude='clips.json' content/ /Volumes/<CARD>/
    ```
 
+   For small updates without opening the radio: plug the ESP32's native USB port into the Mac, hold the encoder button and switch the radio on. The card mounts as a USB drive (slowly, about 0.3–0.4 MB/s); use the same rsync, then eject it and the radio restarts. See "USB drive mode" in CLAUDE.md.
+
    Then check the card has everything the radio needs:
 
    ```bash
