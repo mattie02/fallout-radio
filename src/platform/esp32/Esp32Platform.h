@@ -122,6 +122,8 @@ public:
     std::unique_ptr<File> open(const char* path) override;
     bool list(const char* dir, std::vector<std::string>& names) override;
     bool recover() override;  // unmount and remount the card
+    // Remount with the card's SPI bus at this clock (USB drive mode).
+    bool remountAt(uint32_t hz);
 
     // Diagnostics: slowest open() and file read since the last call, in us.
     struct Timing {
