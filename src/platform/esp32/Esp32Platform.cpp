@@ -414,8 +414,8 @@ constexpr char kMount[] = "/sd";  // where SD.begin() mounts the card in the VFS
 // in tools/prep/radioprep/check.py the same.
 constexpr uint8_t kSdMaxFiles = 12;
 
-bool mountCard() {
-    return SD.begin(pins::kSdCs, sdSpi, pins::kSdSpiHz, kMount, kSdMaxFiles);
+bool mountCard(uint32_t hz = pins::kSdSpiHz) {
+    return SD.begin(pins::kSdCs, sdSpi, hz, kMount, kSdMaxFiles);
 }
 
 // POSIX file descriptors on the mounted card: each read goes to the FAT
@@ -451,6 +451,11 @@ private:
 };
 
 }  // namespace
+
+bool Esp32Storage::remountAt(uint32_t hz) {
+    SD.end();
+    return ok_ = mountCard(hz);
+}
 
 bool Esp32Storage::begin() {
     sdSpi.begin(pins::kSdSck, pins::kSdMiso, pins::kSdMosi, pins::kSdCs);

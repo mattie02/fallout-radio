@@ -8,6 +8,7 @@
 //   status                       print time, tuning and what's playing
 //   display                      print stats for both screens
 //   bootlog                      how far this and the previous power-on got
+//   usbdrive                     what the last USB drive session did
 
 #include <Arduino.h>
 
@@ -21,6 +22,7 @@
 #include "platform/esp32/BootLog.h"
 #include "platform/esp32/Esp32Platform.h"
 #include "platform/esp32/Esp32Tft.h"
+#include "platform/esp32/UsbDrive.h"
 
 // minimp3 keeps ~16 KB of scratch on the stack while decoding a frame; the
 // default 8 KB loop task stack overflows (and the board resets) on the first
@@ -172,6 +174,8 @@ void runCommand(const char* line) {
         printDisplay();
     } else if (std::strcmp(line, "bootlog") == 0) {
         bootLog.report(*out);
+    } else if (std::strcmp(line, "usbdrive") == 0) {
+        radio::reportUsbDrive(*out);
     } else if (std::strncmp(line, "volume ", 7) == 0) {
         radioApp.setVolume(static_cast<float>(std::atof(line + 7)));
         out->printf("volume %.2f\n", std::atof(line + 7));
@@ -179,7 +183,7 @@ void runCommand(const char* line) {
         radioApp.tuneTo(static_cast<float>(std::atof(line + 5)));
         printStatus();
     } else {
-        out->println("commands: time YYYY-MM-DD HH:MM[:SS] | tune MHZ | volume 0..1 | status | audio | display | bootlog");
+        out->println("commands: time YYYY-MM-DD HH:MM[:SS] | tune MHZ | volume 0..1 | status | audio | display | bootlog | usbdrive");
     }
 }
 
@@ -222,6 +226,8 @@ void pollSerial() {
 
 void setup() {
     Serial.begin(115200);
+    // Encoder button held at power-on: be a USB drive of the SD card instead.
+    if (radio::usbDriveRequested()) radio::runUsbDrive(tft);
     usbSerial.begin();
     // Watch this task (setup, then loop): a hang restarts the board.
     esp_task_wdt_config_t wdt = {};
