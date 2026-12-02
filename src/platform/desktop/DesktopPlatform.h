@@ -37,6 +37,8 @@ public:
 private:
     InputState pending_;
     float knob_ = 1;
+    bool keyHeld_ = false;    // Space
+    bool mouseHeld_ = false;  // left button
 };
 
 // Shows either screen, scaled up, inside a bezel: the round TFT dial (masked to
@@ -82,6 +84,10 @@ public:
     uint32_t millis() override;
 
     void setTime(int64_t localSeconds);
+    bool set(int64_t localSeconds) override {
+        setTime(localSeconds);
+        return true;
+    }
     void setPaused(bool paused);
     bool paused() const { return paused_; }
     void setSpeed(double speed);

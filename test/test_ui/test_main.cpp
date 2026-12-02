@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 #include "ui/Framebuffer.h"
 #include "ui/RoundDial.h"
@@ -283,8 +284,51 @@ void test_round_samples_for_looking_at() {
     dumpRound(dial.draw(sample(880, "", 0)), "round_low_end");
 }
 
+DisplayState menuSample(bool setTime) {
+    DisplayState s = sample(915, "Crooner Ballads", 1);
+    if (!setTime) {
+        std::snprintf(s.menu, sizeof(s.menu), "Settings");
+        std::snprintf(s.rows[0].label, sizeof(s.rows[0].label), "Set the time");
+        std::snprintf(s.rows[0].value, sizeof(s.rows[0].value), "23:58");
+        std::snprintf(s.rows[1].label, sizeof(s.rows[1].label), "Exit");
+        s.rowCount = 2;
+        std::snprintf(s.hint, sizeof(s.hint), "Hold to leave");
+        return s;
+    }
+    std::snprintf(s.menu, sizeof(s.menu), "Set the time");
+    const char* labels[] = {"Hour", "Minute", "Day", "Month", "Year", "Save", "Cancel"};
+    const char* values[] = {"23", "58", "Thu 24", "Dec", "2026", "", ""};
+    for (int i = 0; i < 7; ++i) {
+        std::snprintf(s.rows[i].label, sizeof(s.rows[i].label), "%s", labels[i]);
+        std::snprintf(s.rows[i].value, sizeof(s.rows[i].value), "%s", values[i]);
+    }
+    s.rowCount = 7;
+    s.selected = 3;
+    s.editing = true;
+    std::snprintf(s.hint, sizeof(s.hint), "Turn, then press");
+    return s;
+}
+
+void test_round_menu_replaces_the_dial_inside_the_circle() {
+    RoundDial dial;
+    TEST_ASSERT_TRUE(dial.begin());
+    std::vector<uint16_t> plain(RoundDial::kSize * RoundDial::kSize);
+    std::memcpy(plain.data(), dial.draw(sample(915, "Crooner Ballads", 1)), plain.size() * 2);
+    for (bool setTime : {false, true}) {
+        const uint16_t* f = dial.draw(menuSample(setTime));
+        TEST_ASSERT_NOT_NULL(f);
+        TEST_ASSERT_TRUE(std::memcmp(f, plain.data(), plain.size() * 2) != 0);
+        // Corners (outside the round panel) stay black.
+        int r, g, b;
+        rgbAt(f, 2, 2, r, g, b);
+        TEST_ASSERT_EQUAL(0, r + g + b);
+        dumpRound(f, setTime ? "round_menu_set_time" : "round_menu_main");
+    }
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
+    RUN_TEST(test_round_menu_replaces_the_dial_inside_the_circle);
     RUN_TEST(test_waveform_silence_is_a_flat_line);
     RUN_TEST(test_waveform_trace_is_unbroken_and_stays_on_screen);
     RUN_TEST(test_waveform_tone_stands_still);

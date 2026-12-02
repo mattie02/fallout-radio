@@ -63,7 +63,7 @@ If the dial moves two stations per click, or turns the wrong way, change `kEncod
 | Control | Action |
 |---|---|
 | Mouse wheel, ← → | Turn the dial 0.1 MHz (Shift + arrow: 1 MHz) |
-| Click, Space | Encoder button |
+| Click, Space | Encoder button (hold 1.5 s: hidden menu) |
 | D | Switch between the round TFT dial and the OLED waveform |
 | P | Pause / resume the clock |
 | ] / [ | Clock faster / slower (1×, 10×, 60×, 600×, 3600×, 86400×) |

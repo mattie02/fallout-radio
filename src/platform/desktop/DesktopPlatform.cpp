@@ -50,6 +50,7 @@ InputState DesktopInput::read() {
     InputState s = pending_;
     pending_ = {};
     s.knob = knob_;
+    s.held = keyHeld_ || mouseHeld_;
     return s;
 }
 
@@ -70,16 +71,26 @@ bool DesktopInput::handleEvent(const SDL_Event& e) {
                 case SDLK_DOWN: knob_ = std::fmax(knob_ - 0.05f, 0.0f); return true;
                 case SDLK_SPACE:
                     if (!e.key.repeat) pending_.pressed = true;
+                    keyHeld_ = true;
                     return true;
                 default: return false;
             }
         }
+        case SDL_KEYUP:
+            if (e.key.keysym.sym != SDLK_SPACE) return false;
+            keyHeld_ = false;
+            return true;
         case SDL_MOUSEBUTTONDOWN:
             if (e.button.button == SDL_BUTTON_LEFT) {
                 pending_.pressed = true;
+                mouseHeld_ = true;
                 return true;
             }
             return false;
+        case SDL_MOUSEBUTTONUP:
+            if (e.button.button != SDL_BUTTON_LEFT) return false;
+            mouseHeld_ = false;
+            return true;
         default:
             return false;
     }

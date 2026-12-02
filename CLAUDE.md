@@ -78,8 +78,16 @@ Power: a USB-C charger (5V, 2A or more) feeds a USB-C breakout (with 5.1 kΩ CC 
 ### Controls
 
 - **Volume pot (10k linear, with switch):** clicks the radio on at the bottom of its travel. Firmware reads GPIO 4, averages and applies hysteresis, treats the ends as hard 0% and 100%, and maps position to volume with a logarithmic (perceptual) curve. There is no other volume control.
-- **Rotary encoder:** tuning only. There's no physical dial pointer; the screen is the dial. The last dial position is saved to NVS (ESP32 flash) 3 seconds after tuning stops and restored on boot; the simulator keeps it in `.pio/simulator_dial.txt`. Holding the encoder button at power-on starts USB drive mode (below); otherwise the button is free for another feature.
+- **Rotary encoder:** tuning only. There's no physical dial pointer; the screen is the dial. The last dial position is saved to NVS (ESP32 flash) 3 seconds after tuning stops and restored on boot; the simulator keeps it in `.pio/simulator_dial.txt`. Holding the encoder button at power-on starts USB drive mode (below). While playing, holding it for 1.5 s opens the hidden menu (below); a short press just flashes the dial.
 - **Power cycling is normal use:** the pot switch cuts all power. Never write to the SD card while playing (USB drive mode, below, is the one exception, with the radio silent). Boot fast, then `core/WarmUp` plays `/system/boot.mp3` (a warm-up hum) while the radio fades up through its last 1.5 s; with no file, it's just the fade. The station plays muted underneath, so clock-based stations resume "live" automatically.
+
+### Hidden menu
+
+- Hold the encoder button 1.5 s while playing. Inside: turn to move the highlight, press to pick, hold ~1 s to go back (from the first page, that closes it). It closes by itself after 30 s untouched. The station keeps playing underneath.
+- **Settings** page: *Set the time* (shows the current time), *Exit*.
+- **Set the time** page: Hour, Minute, Day (with weekday), Month, Year, Save, Cancel. Press a field to change it with the knob (values wrap; the day follows the month length), press again to stop. Save sets the clock with seconds at 0 and shows "Time set".
+- `core/Menu` holds the pages and rules (unit-tested in `test_menu`); `core/Radio` turns the button into click/hold and hands the knob to the menu while it's open; `ui/RoundDial` draws it as a card inside the scale ring. Screens show the menu whenever `DisplayState::menu` (its title) is set.
+- Ideas for more entries: daylight saving, sleep timer, alarm, night dimming / brightness, "what's this song?", station guide, start USB drive mode, a personal message or about screen, card/clock info.
 
 ### USB drive mode
 
@@ -115,6 +123,7 @@ src/
     Mixer          # decoded station audio + generated static, mixed by signal strength
     Effects        # vintage EQ / band-pass, crackle, volume
     Radio          # ties it together; the main state machine
+    Menu           # the hidden settings menu (hold the encoder button)
   ui/              # how each screen looks: DisplayState -> pixels. Shared by both targets, no hardware access
     Waveform       # the 128x32 OLED: an oscilloscope trace of the audio, on Framebuffer
     RoundDial      # the 240x240 round TFT, with LovyanGFX sprites
@@ -142,7 +151,7 @@ MP3 decoding should use the same decoder on both targets (for example, the decod
 
 ### Desktop simulator controls
 
-- Mouse wheel / ← → : turn the dial. Click / Space : encoder button.
+- Mouse wheel / ← → : turn the dial. Click / Space : encoder button; hold either for the hidden menu.
 - ↑ ↓ : volume pot. P : power switch (simulates a full power cycle and boot).
 - **Time controls** (essential for testing the schedule): pause the clock, fast-forward, and jump to a specific date and time (e.g. Dec 24 23:58).
 - Display: the round TFT dial at ×2 or the OLED waveform at ×4. D switches between them; `--screen round|oled` picks one at startup.
@@ -228,4 +237,4 @@ Static is **generated in code** (filtered noise), not stored as files.
 - **Talk episode order:** random for now; broadcast order via a `meta.json` arc if wanted.
 - **News strategy:** self-contained clips for now. Possible later: news at the top of the hour, date-triggered bulletins (birthday, Christmas morning), multi-day story arcs. To keep these possible, the prep tool should accept per-clip metadata (category, optional date, optional arc + order).
 - **Dial range and display style:** FM-style 88–108 vs. an AM-style range; what the OLED shows (frequency, station name, signal meter).
-- **Encoder button:** what a press should do while playing (e.g. show the station name and time, or a hidden feature). Held at power-on it starts USB drive mode.
+- **Encoder button:** a short press while playing is still free (e.g. show the station name and time). Held while playing it opens the hidden menu; held at power-on it starts USB drive mode.

@@ -29,6 +29,7 @@ public:
 struct InputState {
     int dialSteps = 0;     // + clockwise, - counter-clockwise
     bool pressed = false;  // button was pressed at least once
+    bool held = false;     // button is down right now (debounced)
     float knob = -1;       // volume knob position 0..1; -1 = no new reading
 };
 
@@ -50,6 +51,20 @@ struct DisplayState {
     int minute = 0;
     float volume = -1;      // knob level 0..1, -1 before the first reading
     bool flash = false;     // encoder button feedback
+
+    // The hidden menu (hold the encoder button). While `menu` (its title) is
+    // set, screens show the menu instead of the dial.
+    static constexpr int kMenuRows = 8;
+    struct MenuRow {
+        char label[20] = "";
+        char value[16] = "";  // shown on the right, may be empty
+    };
+    char menu[24] = "";
+    MenuRow rows[kMenuRows];
+    int rowCount = 0;
+    int selected = 0;      // highlighted row
+    bool editing = false;  // the highlighted row's value is being changed
+    char hint[32] = "";    // one short line under the rows
 };
 
 class Display {
@@ -74,6 +89,12 @@ public:
     virtual int64_t now() = 0;
     // Monotonic milliseconds for UI timing. Unaffected by clock changes.
     virtual uint32_t millis() = 0;
+    // Sets the time (same units as now()). False if it can't be kept, e.g.
+    // no RTC: then it only lasts until power-off, if at all.
+    virtual bool set(int64_t localSeconds) {
+        (void)localSeconds;
+        return false;
+    }
 };
 
 class File {

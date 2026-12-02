@@ -99,7 +99,7 @@ public:
     uint32_t millis() override;
 
     // Sets the DS3231 (local time, naive seconds). Returns false if no RTC.
-    bool set(int64_t localSeconds);
+    bool set(int64_t localSeconds) override;
     bool hasRtc() const { return hasRtc_; }
     // True if the RTC had lost its time and was set from the build time.
     bool wasReset() const { return wasReset_; }
