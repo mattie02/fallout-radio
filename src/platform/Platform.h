@@ -51,12 +51,14 @@ struct DisplayState {
     int minute = 0;
     float volume = -1;      // knob level 0..1, -1 before the first reading
     bool flash = false;     // encoder button feedback
+    // Screen brightness 0..1 (night dimming, the sleep timer). 0 = dark.
+    float brightness = 1;
 
     // The hidden menu (hold the encoder button). While `menu` (its title) is
     // set, screens show the menu instead of the dial.
-    static constexpr int kMenuRows = 8;
+    static constexpr int kMenuRows = 12;
     struct MenuRow {
-        char label[20] = "";
+        char label[28] = "";
         char value[16] = "";  // shown on the right, may be empty
     };
     char menu[24] = "";
@@ -65,6 +67,11 @@ struct DisplayState {
     int selected = 0;      // highlighted row
     bool editing = false;  // the highlighted row's value is being changed
     char hint[32] = "";    // one short line under the rows
+    // A page of text instead of choices: the rows are lines (labels only),
+    // already scrolled, with nothing highlighted.
+    bool text = false;
+    bool moreAbove = false;  // text: lines scrolled off above / below
+    bool moreBelow = false;
 };
 
 class Display {
@@ -132,6 +139,41 @@ public:
     virtual bool loadDial(int& dial) = 0;
     // May stall everything for some milliseconds (a flash write), so call rarely.
     virtual void saveDial(int dial) = 0;
+    // Other small numbers, by key (at most 15 characters). Same cost as saveDial.
+    virtual bool loadInt(const char* key, int& value) {
+        (void)key;
+        (void)value;
+        return false;
+    }
+    virtual void saveInt(const char* key, int value) {
+        (void)key;
+        (void)value;
+    }
+};
+
+// The device itself, for the hidden menu's info page and USB drive entry.
+class System {
+public:
+    virtual ~System() = default;
+    struct Info {
+        uint64_t cardBytes = 0;  // 0 = unknown
+        uint64_t freeBytes = 0;
+        bool hasFree = false;
+        bool clockChip = false;  // a real-time clock answered
+        char build[16] = "";     // firmware build date, e.g. "Dec 2 2026"
+        // From the compiler's __DATE__ ("Dec  2 2026").
+        void setBuild(const char* date) {
+            size_t n = 0;
+            for (const char* c = date; *c && n + 1 < sizeof(build); ++c)
+                if (*c != ' ' || (n > 0 && build[n - 1] != ' ')) build[n++] = *c;
+            build[n] = 0;
+        }
+    };
+    // May read the card (free space): call only on request, not every update.
+    virtual Info info() { return {}; }
+    // Restarts the radio as a USB drive (see UsbDrive.h). Doesn't return if it
+    // can; false where there's no such mode (the simulator).
+    virtual bool startUsbDrive() { return false; }
 };
 
 struct Platform {
@@ -141,6 +183,7 @@ struct Platform {
     Clock& clock;
     Storage& storage;
     Settings& settings;
+    System& system;
 };
 
 }  // namespace radio

@@ -3,9 +3,13 @@
 #include <dirent.h>
 #include <sys/stat.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
+#include <utility>
+#include <vector>
 
 namespace radio {
 
@@ -218,6 +222,9 @@ void DesktopDisplay::refresh() {
     int w = 0, h = 0;
     SDL_QueryTexture(texture_, nullptr, nullptr, &w, &h);
     const SDL_Rect dst{kBezel, kBezel, w * scale, h * scale};
+    // The backlight (night dimming, the sleep timer).
+    const auto light = static_cast<uint8_t>(std::min(std::max(state_.brightness, 0.0f), 1.0f) * 255 + 0.5f);
+    SDL_SetTextureColorMod(texture_, light, light, light);
     SDL_RenderCopy(renderer_, texture_, nullptr, &dst);
     SDL_RenderPresent(renderer_);
 }
@@ -366,6 +373,44 @@ bool DesktopSettings::loadDial(int& dial) {
     const bool ok = std::fscanf(f, "%d", &dial) == 1;
     std::fclose(f);
     return ok;
+}
+
+bool DesktopSettings::loadInt(const char* key, int& value) {
+    std::FILE* f = std::fopen(prefsPath_.c_str(), "r");
+    if (!f) return false;
+    char k[32];
+    int v = 0;
+    bool found = false;
+    while (std::fscanf(f, "%31s %d", k, &v) == 2) {
+        if (std::strcmp(k, key) == 0) {
+            value = v;
+            found = true;
+        }
+    }
+    std::fclose(f);
+    return found;
+}
+
+void DesktopSettings::saveInt(const char* key, int value) {
+    std::vector<std::pair<std::string, int>> all;
+    if (std::FILE* f = std::fopen(prefsPath_.c_str(), "r")) {
+        char k[32];
+        int v = 0;
+        while (std::fscanf(f, "%31s %d", k, &v) == 2)
+            if (std::strcmp(k, key) != 0) all.emplace_back(k, v);
+        std::fclose(f);
+    }
+    all.emplace_back(key, value);
+    std::FILE* f = std::fopen(prefsPath_.c_str(), "w");
+    if (!f) return;
+    for (const auto& kv : all) std::fprintf(f, "%s %d\n", kv.first.c_str(), kv.second);
+    std::fclose(f);
+}
+
+System::Info DesktopSystem::info() {
+    Info i;
+    i.setBuild(__DATE__);
+    return i;
 }
 
 void DesktopSettings::saveDial(int dial) {

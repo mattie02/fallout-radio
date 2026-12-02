@@ -18,8 +18,12 @@ class Esp32Tft;
 // across the restart that ends it, lost at power-off.
 void reportUsbDrive(Print& out);
 
-// True if the encoder button is held down right now (at power-on).
+// True if the encoder button is held down right now (at power-on), or the
+// hidden menu asked for drive mode just before restarting.
 bool usbDriveRequested();
+
+// From the hidden menu: restarts the board straight into drive mode.
+[[noreturn]] void restartAsUsbDrive();
 
 // Runs the drive until the computer ejects it, then restarts the board.
 [[noreturn]] void runUsbDrive(Esp32Tft& screen);

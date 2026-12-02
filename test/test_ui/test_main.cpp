@@ -12,11 +12,14 @@
 #include <string>
 #include <vector>
 
+#include "../support/FakeMenuHost.h"
+#include "core/Menu.h"
 #include "ui/Framebuffer.h"
 #include "ui/RoundDial.h"
 #include "ui/Waveform.h"
 
 using namespace radio;
+using radio::test::FakeMenuHost;
 
 namespace {
 
@@ -284,28 +287,41 @@ void test_round_samples_for_looking_at() {
     dumpRound(dial.draw(sample(880, "", 0)), "round_low_end");
 }
 
-DisplayState menuSample(bool setTime) {
+// The menu's pages as the real Menu fills them, each with the steps to reach it.
+struct MenuPage {
+    const char* name;
+    std::vector<int> moves;  // > 0: turn that far; 0: click; -1: back
+};
+
+DisplayState menuPage(const MenuPage& page) {
+    FakeMenuHost host;
+    host.t = 20811LL * 86400 + 23 * 3600 + 58 * 60;  // Thu 24 Dec 2026 23:58
+    host.sleepLeft = 25;
+    host.messageTitle = "For Grandma";
+    host.messageText =
+        "Merry Christmas! This radio was built just for you, one station at a time. "
+        "Turn the dial past the end for a surprise.\n\nWith love.";
+    host.playing.station = "Crooner Ballads";
+    host.playing.title = "Ain't That A Kick In The Head";
+    host.playing.artist = "Dean Martin";
+    host.playing.positionMs = 83000;
+    host.playing.lengthMs = 145000;
+    host.details.cardBytes = 15931539456ull;
+    host.details.freeBytes = 6214000000ull;
+    host.details.hasFree = true;
+    host.details.clockChip = true;
+    host.details.setBuild("Dec  2 2026");
+    host.stations.push_back({"Country & Western", 1031});
+    host.stations.push_back({"Radio Yermo", 1014});
+    Menu m(host);
+    m.open();
+    for (int mv : page.moves) {
+        if (mv > 0) m.turn(mv);
+        else if (mv == 0) m.click();
+        else m.back();
+    }
     DisplayState s = sample(915, "Crooner Ballads", 1);
-    if (!setTime) {
-        std::snprintf(s.menu, sizeof(s.menu), "Settings");
-        std::snprintf(s.rows[0].label, sizeof(s.rows[0].label), "Set the time");
-        std::snprintf(s.rows[0].value, sizeof(s.rows[0].value), "23:58");
-        std::snprintf(s.rows[1].label, sizeof(s.rows[1].label), "Exit");
-        s.rowCount = 2;
-        std::snprintf(s.hint, sizeof(s.hint), "Hold to leave");
-        return s;
-    }
-    std::snprintf(s.menu, sizeof(s.menu), "Set the time");
-    const char* labels[] = {"Hour", "Minute", "Day", "Month", "Year", "Save", "Cancel"};
-    const char* values[] = {"23", "58", "Thu 24", "Dec", "2026", "", ""};
-    for (int i = 0; i < 7; ++i) {
-        std::snprintf(s.rows[i].label, sizeof(s.rows[i].label), "%s", labels[i]);
-        std::snprintf(s.rows[i].value, sizeof(s.rows[i].value), "%s", values[i]);
-    }
-    s.rowCount = 7;
-    s.selected = 3;
-    s.editing = true;
-    std::snprintf(s.hint, sizeof(s.hint), "Turn, then press");
+    m.fill(s);
     return s;
 }
 
@@ -314,15 +330,30 @@ void test_round_menu_replaces_the_dial_inside_the_circle() {
     TEST_ASSERT_TRUE(dial.begin());
     std::vector<uint16_t> plain(RoundDial::kSize * RoundDial::kSize);
     std::memcpy(plain.data(), dial.draw(sample(915, "Crooner Ballads", 1)), plain.size() * 2);
-    for (bool setTime : {false, true}) {
-        const uint16_t* f = dial.draw(menuSample(setTime));
+    const MenuPage pages[] = {
+        {"round_menu_main", {}},
+        {"round_menu_main_end", {9}},
+        {"round_menu_sleep", {2, 0, 1}},
+        {"round_menu_guide", {1, 0}},
+        {"round_menu_now_playing", {0}},
+        {"round_menu_screen", {3, 0, 1, 0, 2}},
+        {"round_menu_set_time", {4, 0, 3, 0}},
+        {"round_menu_info", {6, 0}},
+        {"round_menu_usb", {7, 0}},
+        {"round_menu_message", {8, 0}},
+        {"round_menu_message_end", {8, 0, 9}},
+    };
+    for (const MenuPage& page : pages) {
+        const DisplayState s = menuPage(page);
+        TEST_ASSERT_TRUE(s.menu[0] != 0);
+        const uint16_t* f = dial.draw(s);
         TEST_ASSERT_NOT_NULL(f);
         TEST_ASSERT_TRUE(std::memcmp(f, plain.data(), plain.size() * 2) != 0);
         // Corners (outside the round panel) stay black.
         int r, g, b;
         rgbAt(f, 2, 2, r, g, b);
         TEST_ASSERT_EQUAL(0, r + g + b);
-        dumpRound(f, setTime ? "round_menu_set_time" : "round_menu_main");
+        dumpRound(f, page.name);
     }
 }
 

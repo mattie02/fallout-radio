@@ -4,7 +4,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
+
+#include "core/Dst.h"
 
 namespace radio {
 
@@ -23,6 +26,14 @@ constexpr uint32_t kMenuOpenHoldMs = 1500;
 constexpr uint32_t kMenuBackHoldMs = 800;
 constexpr uint32_t kMenuIdleMs = 30000;
 constexpr int kForceRestart = -2;  // playerStation_ value that no target matches
+// Sleep timer: the radio fades out over this long when it runs out, and back
+// up this fast when woken.
+constexpr uint32_t kSleepFadeMs = 30000;
+constexpr uint32_t kWakeFadeMs = 1500;
+// Redraw the screen when its brightness moves this much (fades).
+constexpr float kBrightnessRedrawStep = 0.02f;
+// /system/message.txt, the hidden menu's personal message: read at most this much.
+constexpr size_t kMessageMax = 2048;
 
 int tenths(float mhz) { return static_cast<int>(std::lround(mhz * 10.0f)); }
 
@@ -37,6 +48,9 @@ bool Radio::begin() {
     ok &= storageOk;
 
     mixer_.setRadioLevel(0, true);
+    loadPrefs(p_.settings, prefs_);
+    savedPrefs_ = prefs_;
+    checkDst();
     int restored = dial_;
     if (p_.settings.loadDial(restored)) dial_ = restored;
     if (storageOk) {
@@ -213,7 +227,7 @@ void Radio::renderAudio() {
         player_.read(stationBuf_, kAudioBlock);
         const bool boot = warmUp_.playing();
         warmUp_.read(bootBuf_, kAudioBlock);
-        mixer_.setRadioLevel(warmUp_.radioLevel());
+        mixer_.setRadioLevel(warmUp_.radioLevel() * sleepLevel_);
         mixer_.render(stationBuf_, tuned_.signal, outBuf_, kAudioBlock, beforeVolumeBuf_,
                       boot ? bootBuf_ : nullptr);
         p_.display.audio(beforeVolumeBuf_, kAudioBlock);
@@ -244,6 +258,7 @@ Radio::AudioStats Radio::audioStats() {
 
 void Radio::update() {
     const InputState in = p_.input.read();
+    bool knobMoved = false;
     if (in.knob >= 0) {
         const bool first = knob_.level() < 0;
         if (knob_.update(in.knob)) {
@@ -252,6 +267,7 @@ void Radio::update() {
             const float level = knob_.level();
             if (shownKnob_ < 0 || std::fabs(level - shownKnob_) >= kKnobRedrawStep ||
                 ((level == 0 || level == 1) && level != shownKnob_)) {
+                knobMoved = shownKnob_ >= 0;
                 shownKnob_ = level;
                 dirty_ = true;
             }
@@ -259,7 +275,8 @@ void Radio::update() {
     }
     const uint32_t ms = p_.clock.millis();
     const Button b = button(in, ms);
-    if (!updateMenu(in, b, ms) && in.dialSteps != 0) {
+    const bool woke = updateSleep(in.dialSteps != 0 || in.pressed || in.held || knobMoved, ms);
+    if (!woke && !updateMenu(in, b, ms) && in.dialSteps != 0) {
         const int d = std::min(std::max(dial_ + in.dialSteps, dialMin_), dialMax_);
         if (d != dial_) {
             dial_ = d;
@@ -268,7 +285,7 @@ void Radio::update() {
         }
     }
 
-    if (in.pressed && !menu_.isOpen()) {
+    if (in.pressed && !woke && !menu_.isOpen()) {
         flashing_ = true;
         flashUntil_ = ms + kPressFlashMs;
         dirty_ = true;
@@ -285,9 +302,19 @@ void Radio::update() {
     saveDialWhenSettled(ms);
 
     if (lastSec_ / 60 != shownMinute_) {
+        if (checkDst()) localMs();  // show the new time straight away
         shownMinute_ = lastSec_ / 60;
         dirty_ = true;
     }
+    if (menu_.isOpen()) {
+        if (menu_.live() && lastSec_ != shownSec_) dirty_ = true;  // time into a song
+        lookUpTitle();
+    }
+    shownSec_ = lastSec_;
+    const float brightness = screenBrightness();
+    if (std::fabs(brightness - shownBrightness_) >= kBrightnessRedrawStep ||
+        ((brightness == 0 || brightness == 1) && brightness != shownBrightness_))
+        dirty_ = true;
 
     if (dirty_) {
         render();
@@ -327,7 +354,7 @@ bool Radio::updateMenu(const InputState& in, Button b, uint32_t ms) {
     }
     bool changed = false;
     if (in.dialSteps != 0) changed |= menu_.turn(in.dialSteps);
-    if (b == Button::Click) changed |= menu_.click(p_.clock);
+    if (b == Button::Click) changed |= menu_.click();
     if (b == Button::Hold) changed |= menu_.back();
     if (in.dialSteps != 0 || b != Button::None || buttonDown_) menuActiveMs_ = ms;
     if (menu_.isOpen() && ms - menuActiveMs_ >= kMenuIdleMs) {
@@ -376,8 +403,200 @@ void Radio::render() {
     d.minute = static_cast<int>(secOfDay / 60 % 60);
     d.volume = shownKnob_;
     d.flash = flashing_;
-    menu_.fill(d, p_.clock.now());
+    d.brightness = shownBrightness_ = screenBrightness();
+    menu_.fill(d);
     p_.display.show(d);
+}
+
+float Radio::screenBrightness() const {
+    const int64_t secOfDay = ((lastSec_ % 86400) + 86400) % 86400;
+    float level = prefs_.screenLevel(static_cast<int>(secOfDay / 3600));
+    const int preview = menu_.previewBrightness();
+    if (preview >= 0) level = preview / 100.0f;
+    return level * sleepLevel_;
+}
+
+// --- Sleep timer ----------------------------------------------------------------
+
+bool Radio::updateSleep(bool input, uint32_t ms) {
+    bool woke = false;
+    if (input && (sleep_ == Sleep::Fading || sleep_ == Sleep::Asleep)) {
+        // Any touch wakes it, and does nothing else: the dial stays put, and a
+        // press held on doesn't open the menu.
+        sleep_ = Sleep::Off;
+        waking_ = true;
+        wakeFrom_ = sleepLevel_;
+        fadeStartMs_ = ms;
+        holdFired_ = buttonDown_;
+        woke = true;
+    }
+    switch (sleep_) {
+        case Sleep::Off:
+            if (waking_) {
+                const float t = static_cast<float>(ms - fadeStartMs_) / kWakeFadeMs;
+                sleepLevel_ = std::min(1.0f, wakeFrom_ + t * (1 - wakeFrom_));
+                waking_ = sleepLevel_ < 1;
+            } else {
+                sleepLevel_ = 1;
+            }
+            break;
+        case Sleep::Running:
+            if (static_cast<int32_t>(ms - sleepAtMs_) >= 0) {
+                sleep_ = Sleep::Fading;
+                fadeStartMs_ = sleepAtMs_;
+                if (menu_.isOpen()) {
+                    menu_.close();
+                    dirty_ = true;
+                }
+            }
+            break;
+        case Sleep::Fading: {
+            const float t = static_cast<float>(ms - fadeStartMs_) / kSleepFadeMs;
+            sleepLevel_ = std::max(0.0f, 1 - t);
+            if (sleepLevel_ == 0) sleep_ = Sleep::Asleep;
+            break;
+        }
+        case Sleep::Asleep: sleepLevel_ = 0; break;
+    }
+    return woke;
+}
+
+int Radio::sleepMinutesLeft() {
+    if (sleep_ != Sleep::Running) return -1;
+    const uint32_t left = sleepAtMs_ - p_.clock.millis();
+    if (static_cast<int32_t>(left) <= 0) return 0;
+    return static_cast<int>((left + 59999) / 60000);
+}
+
+void Radio::setSleep(int minutes) {
+    if (minutes <= 0) {
+        if (sleep_ == Sleep::Running) sleep_ = Sleep::Off;
+        return;
+    }
+    sleep_ = Sleep::Running;
+    sleepAtMs_ = p_.clock.millis() + static_cast<uint32_t>(minutes) * 60000u;
+}
+
+// --- Clock and settings ------------------------------------------------------------
+
+bool Radio::checkDst() {
+    if (!prefs_.dst) return false;
+    const int64_t now = p_.clock.now();
+    const int64_t change = dstCorrection(now, prefs_.onDaylight);
+    if (change == 0) return false;
+    // Flip the flag even if the clock chip didn't take it: the clock has moved
+    // either way, and otherwise it would move again every minute.
+    p_.clock.set(now + change);
+    prefs_.onDaylight = change > 0;
+    savePrefs(p_.settings, prefs_, savedPrefs_);
+    dirty_ = true;
+    return true;
+}
+
+bool Radio::setTime(int64_t localSeconds) {
+    const bool kept = p_.clock.set(localSeconds);
+    if (prefs_.dst) {
+        prefs_.onDaylight = usDaylightWall(localSeconds);
+        savePrefs(p_.settings, prefs_, savedPrefs_);
+    }
+    dirty_ = true;
+    return kept;
+}
+
+void Radio::prefsChanged() {
+    // Turning daylight saving on: the clock shows the right time now, so it's
+    // on daylight time if this is summer.
+    if (prefs_.dst && !savedPrefs_.dst) prefs_.onDaylight = usDaylightWall(p_.clock.now());
+    savePrefs(p_.settings, prefs_, savedPrefs_);
+    dirty_ = true;
+}
+
+// --- Station guide, now playing, message ----------------------------------------------
+
+int Radio::guideCount() {
+    int n = 0;
+    for (const auto& s : stations_) n += !s.info.hidden;
+    return n;
+}
+
+MenuHost::GuideEntry Radio::guide(int i) {
+    for (const auto& s : stations_) {
+        if (s.info.hidden) continue;
+        if (i-- == 0) return {s.info.name, tenths(s.info.frequencyMhz)};
+    }
+    return {};
+}
+
+int Radio::guideTuned() {
+    if (tuned_.station < 0 || stations_[tuned_.station].info.hidden) return -1;
+    int n = 0;
+    for (int i = 0; i < tuned_.station; ++i) n += !stations_[i].info.hidden;
+    return n;
+}
+
+void Radio::tune(int dial) {
+    dial_ = std::min(std::max(dial, dialMin_), dialMax_);
+    dirty_ = true;
+    retune();
+}
+
+void Radio::lookUpTitle() {
+    if (tuned_.station < 0 || !player_.active() || playerStation_ != tuned_.station) return;
+    const Schedule::Entry& e = player_.entry();
+    const std::string key = stations_[tuned_.station].info.dir + "/" + e.path;
+    if (key != titlePath_) {
+        titlePath_ = key;
+        title_.clear();
+        titleFinder_.stop();
+        if (!e.isSilence()) titleFinder_.start(p_.storage, stations_[tuned_.station].info.dir, e.path);
+    }
+    if (titleFinder_.busy() && !titleFinder_.step() && titleFinder_.found()) {
+        title_ = toAscii(titleFinder_.name());
+        dirty_ = true;
+    }
+}
+
+MenuHost::NowPlaying Radio::nowPlaying() {
+    NowPlaying np;
+    if (tuned_.station < 0) return np;
+    const Station& s = stations_[tuned_.station];
+    np.station = s.info.name;
+    if (!player_.active() || playerStation_ != tuned_.station) {
+        np.what = "Nothing on the air";
+        return np;
+    }
+    const Schedule::Entry& e = player_.entry();
+    np.positionMs = player_.offsetMs();
+    np.lengthMs = e.durationMs;
+    if (e.isSilence()) {
+        np.what = "Dead air";
+        return np;
+    }
+    const char* slash = std::strchr(e.path, '/');
+    const char* label = categoryLabel(slash ? std::string(e.path, slash - e.path) : std::string());
+    if (label[0]) {
+        np.what = label;
+    } else if (titlePath_ == s.info.dir + "/" + e.path && !title_.empty()) {
+        splitTitle(title_, np.title, np.artist);
+    } else {
+        np.title = titleFromFileName(e.path);
+    }
+    return np;
+}
+
+void Radio::message(std::string& title, std::string& text) {
+    title.clear();
+    text.clear();
+    auto f = p_.storage.open("/system/message.txt");
+    if (!f) return;
+    std::string all(std::min<size_t>(f->size(), kMessageMax), '\0');
+    all.resize(f->read(reinterpret_cast<uint8_t*>(&all[0]), all.size()));
+    all = toAscii(all);
+    const size_t nl = all.find('\n');
+    title = all.substr(0, nl);
+    while (!title.empty() && (title.back() == '\r' || title.back() == ' ')) title.pop_back();
+    if (title.size() > 20) title.resize(20);
+    if (nl != std::string::npos) text = all.substr(nl + 1);
 }
 
 }  // namespace radio

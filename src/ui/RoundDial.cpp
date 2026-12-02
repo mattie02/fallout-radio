@@ -42,6 +42,10 @@ constexpr int kMenuValueX = 196;
 constexpr int kMenuHintY = 199;
 constexpr int kMenuTitleMaxWidth = 110;
 constexpr int kMenuHintMaxWidth = 96;
+// Text pages: more, closer lines than the menu's rows.
+constexpr int kTextFirstLineY = 87;
+constexpr int kTextLineStep = 17;
+constexpr int kTextMaxWidth = 150;
 
 struct Rgb {
     float r, g, b;
@@ -86,6 +90,8 @@ struct RoundDial::Impl {
     void drawFace(int dialMin, int dialMax);
     void drawFrame(const DisplayState& s);
     void drawMenu(const DisplayState& s);
+    void drawMenuRows(const DisplayState& s);
+    void drawTextLines(const DisplayState& s);
 };
 
 // Slow (a gradient, every label) but only done when the dial range changes,
@@ -159,6 +165,46 @@ void RoundDial::Impl::drawMenu(const DisplayState& s) {
     frame.setTextSize(1);
     frame.drawFastHLine(kCenter - 60, kMenuRuleY, 120, kInkSoft);
 
+    if (s.text) {
+        drawTextLines(s);
+    } else {
+        drawMenuRows(s);
+    }
+
+    if (s.hint[0]) {
+        frame.setFont(&lgfx::fonts::FreeSerif9pt7b);
+        frame.setTextDatum(lgfx::middle_center);
+        frame.setTextColor(kInkSoft);
+        const int hw = frame.textWidth(s.hint);
+        frame.setTextSize(hw > kMenuHintMaxWidth ? static_cast<float>(kMenuHintMaxWidth) / hw : 1.0f);
+        frame.drawString(s.hint, kCenter, kMenuHintY);
+        frame.setTextSize(1);
+    }
+}
+
+// Lines of text, centered, already scrolled by the core.
+void RoundDial::Impl::drawTextLines(const DisplayState& s) {
+    frame.setFont(&lgfx::fonts::FreeSerif9pt7b);
+    frame.setTextDatum(lgfx::middle_center);
+    frame.setTextColor(kInk);
+    const int count = std::min(s.rowCount, DisplayState::kMenuRows);
+    for (int i = 0; i < count; ++i) {
+        const char* line = s.rows[i].label;
+        if (!line[0]) continue;
+        const int w = frame.textWidth(line);
+        frame.setTextSize(w > kTextMaxWidth ? static_cast<float>(kTextMaxWidth) / w : 1.0f);
+        frame.drawString(line, kCenter, kTextFirstLineY + i * kTextLineStep);
+        frame.setTextSize(1);
+    }
+    if (s.moreAbove)
+        frame.fillTriangle(kCenter - 5, kMenuRuleY + 8, kCenter + 5, kMenuRuleY + 8, kCenter, kMenuRuleY + 3, kInkSoft);
+    if (s.moreBelow) {
+        const int y = kTextFirstLineY + count * kTextLineStep - 7;
+        frame.fillTriangle(kCenter - 5, y, kCenter + 5, y, kCenter, y + 5, kInkSoft);
+    }
+}
+
+void RoundDial::Impl::drawMenuRows(const DisplayState& s) {
     const int count = std::min(s.rowCount, DisplayState::kMenuRows);
     const int selected = std::min(std::max(s.selected, 0), std::max(count - 1, 0));
     const int first = std::min(std::max(selected - kMenuVisibleRows / 2, 0),
@@ -173,30 +219,26 @@ void RoundDial::Impl::drawMenu(const DisplayState& s) {
             frame.fillTriangle(kMenuLabelX - 10, y - 5, kMenuLabelX - 10, y + 5, kMenuLabelX - 4, y,
                                kNeedle);
         }
-        frame.setTextColor(on ? kInk : kInkSoft);
-        frame.setTextDatum(lgfx::middle_left);
-        frame.drawString(s.rows[i].label, kMenuLabelX, y);
+        int labelRoom = kMenuValueX - kMenuLabelX;
         if (s.rows[i].value[0]) {
             frame.setTextColor(on && s.editing ? kNeedle : kInk);
             frame.setTextDatum(lgfx::middle_right);
             frame.drawString(s.rows[i].value, kMenuValueX, y);
+            labelRoom -= frame.textWidth(s.rows[i].value) + 8;
         }
+        // A long label (a station's name) shrinks to clear its value.
+        frame.setTextColor(on ? kInk : kInkSoft);
+        frame.setTextDatum(lgfx::middle_left);
+        const int lw = frame.textWidth(s.rows[i].label);
+        frame.setTextSize(lw > labelRoom ? std::max(0.6f, static_cast<float>(labelRoom) / lw) : 1.0f, 1.0f);
+        frame.drawString(s.rows[i].label, kMenuLabelX, y);
+        frame.setTextSize(1);
     }
     // More above / below.
     if (first > 0) frame.fillTriangle(kCenter - 5, kMenuRuleY + 8, kCenter + 5, kMenuRuleY + 8, kCenter, kMenuRuleY + 3, kInkSoft);
     if (first + kMenuVisibleRows < count) {
         const int y = kMenuFirstRowY + kMenuVisibleRows * kMenuRowStep - 9;
         frame.fillTriangle(kCenter - 5, y, kCenter + 5, y, kCenter, y + 5, kInkSoft);
-    }
-
-    if (s.hint[0]) {
-        frame.setFont(&lgfx::fonts::FreeSerif9pt7b);
-        frame.setTextDatum(lgfx::middle_center);
-        frame.setTextColor(kInkSoft);
-        const int hw = frame.textWidth(s.hint);
-        frame.setTextSize(hw > kMenuHintMaxWidth ? static_cast<float>(kMenuHintMaxWidth) / hw : 1.0f);
-        frame.drawString(s.hint, kCenter, kMenuHintY);
-        frame.setTextSize(1);
     }
 }
 

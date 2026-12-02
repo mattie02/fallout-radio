@@ -124,15 +124,26 @@ private:
     std::string root_;
 };
 
-// A small text file. Not in the content folder, which stands in for the SD card.
+// Small text files. Not in the content folder, which stands in for the SD card.
 class DesktopSettings : public Settings {
 public:
-    explicit DesktopSettings(std::string path) : path_(std::move(path)) {}
+    // dialPath: the dial position; prefsPath: "key value" lines for the rest.
+    DesktopSettings(std::string dialPath, std::string prefsPath)
+        : path_(std::move(dialPath)), prefsPath_(std::move(prefsPath)) {}
     bool loadDial(int& dial) override;
     void saveDial(int dial) override;
+    bool loadInt(const char* key, int& value) override;
+    void saveInt(const char* key, int value) override;
 
 private:
     std::string path_;
+    std::string prefsPath_;
+};
+
+// No card to measure and no USB drive mode: the info page shows the build.
+class DesktopSystem : public System {
+public:
+    Info info() override;
 };
 
 }  // namespace radio

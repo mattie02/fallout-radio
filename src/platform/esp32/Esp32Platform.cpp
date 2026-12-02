@@ -11,12 +11,14 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <initializer_list>
 #include <string>
 
 #include "core/CivilTime.h"
 #include "platform/esp32/Pins.h"
+#include "platform/esp32/UsbDrive.h"
 
 namespace radio {
 
@@ -258,6 +260,7 @@ void Esp32Oled::run() {
     static Framebuffer fb;
     static uint8_t sent[Framebuffer::kBufferSize];
     bool sentAny = false;
+    int shownLevel = 255;  // begin() set the contrast to 0x8F
 
     TickType_t wake = xTaskGetTickCount();
     for (;;) {
@@ -265,6 +268,12 @@ void Esp32Oled::run() {
         portENTER_CRITICAL(&lock_);
         capture_.snapshot(samples);
         portEXIT_CRITICAL(&lock_);
+        const uint8_t level = brightness_;
+        if (level != shownLevel) {
+            if (level == 0) oledCommands({0xAE});  // panel off
+            else oledCommands({0x81, static_cast<uint8_t>(std::max(level * 0x8F / 255, 1)), 0xAF});
+            shownLevel = level;
+        }
         drawWaveform(samples, fb);
         if (sentAny && std::memcmp(sent, fb.data(), sizeof(sent)) == 0) continue;  // e.g. silence
         std::memcpy(sent, fb.data(), sizeof(sent));
@@ -538,12 +547,44 @@ bool Esp32Settings::loadDial(int& dial) {
     return true;
 }
 
-void Esp32Settings::saveDial(int dial) {
+void Esp32Settings::saveDial(int dial) { saveInt(kDialKey, dial); }
+
+bool Esp32Settings::loadInt(const char* key, int& value) {
+    if (!open() || !prefs.isKey(key)) return false;
+    value = prefs.getInt(key, value);
+    return true;
+}
+
+void Esp32Settings::saveInt(const char* key, int value) {
     if (!open()) return;
     const uint32_t start = micros();
-    prefs.putInt(kDialKey, dial);
+    prefs.putInt(key, value);
     lastSaveUs_ = micros() - start;
     ++saves_;
 }
+
+// --- System ------------------------------------------------------------------
+
+System::Info Esp32System::info() {
+    const uint32_t start = micros();
+    Info i;
+    i.clockChip = clock_.hasRtc();
+    i.setBuild(__DATE__);
+    if (storage_.mounted()) {
+        i.cardBytes = SD.cardSize();
+        // Free space comes from the FAT's FSInfo sector, which is quick when
+        // the computer that last wrote the card kept it up to date.
+        const uint64_t total = SD.totalBytes();
+        const uint64_t used = SD.usedBytes();
+        if (total > 0 && used <= total) {
+            i.freeBytes = total - used;
+            i.hasFree = true;
+        }
+    }
+    lastInfoUs_ = micros() - start;
+    return i;
+}
+
+bool Esp32System::startUsbDrive() { restartAsUsbDrive(); }
 
 }  // namespace radio

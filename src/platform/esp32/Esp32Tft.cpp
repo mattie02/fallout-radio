@@ -3,6 +3,8 @@
 #include <Arduino.h>
 #include <LovyanGFX.hpp>
 
+#include <algorithm>
+
 #include "platform/esp32/Pins.h"
 #include "ui/RoundDial.h"
 
@@ -115,13 +117,24 @@ void Esp32Tft::run() {
     bool first = true;
     uint32_t fadeStart = 0;
     bool fading = false;
+    float level = 1;  // DisplayState::brightness
+    int shownLight = -1;
+    // The backlight: the wanted level, times the fade-in after power-on.
+    auto light = [&]() {
+        const float fade = fading ? static_cast<float>(millis() - fadeStart) / kFadeInMs : first ? 0 : 1;
+        int v = static_cast<int>(kBrightness * level * std::min(fade, 1.0f) + 0.5f);
+        if (level > 0 && !first && !fading) v = std::max(v, 2);  // dimmest that still shows
+        if (v != shownLight) {
+            panel.setBrightness(v);
+            shownLight = v;
+        }
+    };
     for (;;) {
         ulTaskNotifyTake(pdTRUE, fading ? kFadeTick : portMAX_DELAY);
 
         if (fading) {
-            const uint32_t t = millis() - fadeStart;
-            fading = t < kFadeInMs;
-            panel.setBrightness(fading ? kBrightness * t / kFadeInMs : kBrightness);
+            fading = millis() - fadeStart < kFadeInMs;
+            light();
         }
 
         DisplayState state;
@@ -132,6 +145,8 @@ void Esp32Tft::run() {
         hasPending_ = false;
         portEXIT_CRITICAL(&lock_);
         if (!has) continue;
+        level = std::min(std::max(state.brightness, 0.0f), 1.0f);
+        light();
 
         const uint32_t drawStart = micros();
         const uint16_t* pixels = dial.draw(state);

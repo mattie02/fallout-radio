@@ -10,4 +10,7 @@ source-unused/
 content/**/*.mp3
 content/**/schedule.txt
 content/**/clips.json
+content/**/titles.txt
+# The hidden menu's personal message: for the recipient, not the repo
+content/system/message.txt
 content/**/.prep.json

@@ -7,8 +7,10 @@
 #include "core/Config.h"
 #include "core/Menu.h"
 #include "core/Mixer.h"
+#include "core/Prefs.h"
 #include "core/Schedule.h"
 #include "core/StationPlayer.h"
+#include "core/Titles.h"
 #include "core/Tuner.h"
 #include "core/VolumeKnob.h"
 #include "core/WarmUp.h"
@@ -17,8 +19,9 @@
 namespace radio {
 
 // Main state machine: reads the dial, tunes, plays the tuned station's
-// schedule mixed with static, draws the display.
-class Radio {
+// schedule mixed with static, draws the display. Also the hidden menu's host:
+// what it shows and changes.
+class Radio : private MenuHost {
 public:
     struct Station {
         StationInfo info;
@@ -48,7 +51,7 @@ public:
     };
     AudioStats audioStats();
 
-    explicit Radio(Platform& platform) : p_(platform), player_(platform.storage) {}
+    explicit Radio(Platform& platform) : p_(platform), player_(platform.storage), menu_(*this) {}
 
     bool begin();
     // Call as often as possible. Never blocks.
@@ -70,6 +73,11 @@ public:
     const std::vector<Station>& stations() const { return stations_; }
     Status status() const;
     bool menuOpen() const { return menu_.isOpen(); }
+    // The sleep timer has run out and the radio has faded to silence.
+    bool asleep() const { return sleep_ == Sleep::Asleep; }
+    const Prefs& currentPrefs() const { return prefs_; }
+    // Sets the clock to a local wall time (keeps daylight saving in step).
+    bool setClock(int64_t localSeconds) { return setTime(localSeconds); }
 
 private:
     static constexpr size_t kAudioBlock = 256;
@@ -95,6 +103,31 @@ private:
     // The hidden menu takes the encoder while it's open. Returns true if it
     // used the input (then the dial doesn't move).
     bool updateMenu(const InputState& in, Button b, uint32_t ms);
+    // Sleep timer: runs it, and wakes the radio on any input once it has run
+    // out. Returns true if the input only woke the radio.
+    bool updateSleep(bool input, uint32_t ms);
+    float screenBrightness() const;
+    // Daylight saving: moves the clock when it's time (prefs_.dst). True if
+    // it did.
+    bool checkDst();
+    void lookUpTitle();
+
+    // MenuHost
+    int64_t now() override { return p_.clock.now(); }
+    bool setTime(int64_t localSeconds) override;
+    Prefs& prefs() override { return prefs_; }
+    void prefsChanged() override;
+    int sleepMinutesLeft() override;
+    void setSleep(int minutes) override;
+    int guideCount() override;
+    GuideEntry guide(int i) override;
+    int guideTuned() override;
+    void tune(int dial) override;
+    NowPlaying nowPlaying() override;
+    int stationCount() override { return guideCount(); }
+    System::Info info() override { return p_.system.info(); }
+    void message(std::string& title, std::string& text) override;
+    bool startUsbDrive() override { return p_.system.startUsbDrive(); }
 
     Platform& p_;
     StationPlayer player_;
@@ -142,6 +175,7 @@ private:
 
     bool dirty_ = true;
     int64_t shownMinute_ = -1;
+    int64_t shownSec_ = -1;
     float shownKnob_ = -1;
     uint32_t flashUntil_ = 0;
     bool flashing_ = false;
@@ -151,6 +185,24 @@ private:
     bool buttonDown_ = false;
     uint32_t buttonDownMs_ = 0;
     bool holdFired_ = false;  // this press already counted as a hold
+
+    Prefs prefs_;
+    Prefs savedPrefs_;
+    float shownBrightness_ = -1;
+
+    // Sleep timer: runs, then fades the radio (sound and screen) to nothing.
+    enum class Sleep { Off, Running, Fading, Asleep };
+    Sleep sleep_ = Sleep::Off;
+    uint32_t sleepAtMs_ = 0;   // Running: when the fade starts
+    uint32_t fadeStartMs_ = 0;  // Fading, or waking (fading back up)
+    float wakeFrom_ = 1;        // level the wake-up fade starts from
+    bool waking_ = false;
+    float sleepLevel_ = 1;      // 0..1, sound and screen
+
+    // "Now playing": the title of the entry playing, looked up in titles.txt.
+    TitleFinder titleFinder_;
+    std::string titlePath_;  // the entry the title is for ("dir/path")
+    std::string title_;      // "Title - Artist", empty if none was found
 };
 
 }  // namespace radio

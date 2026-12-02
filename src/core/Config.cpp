@@ -43,6 +43,7 @@ bool loadStationInfo(Storage& storage, const std::string& dir, StationInfo& out)
     out.dir = dir;
     out.name = doc["name"] | dir.c_str();
     out.frequencyMhz = doc["frequency"] | 0.0f;
+    out.hidden = doc["hidden"] | false;
     return out.frequencyMhz > 0;
 }
 

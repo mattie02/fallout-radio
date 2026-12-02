@@ -78,20 +78,29 @@ Power: a USB-C charger (5V, 2A or more) feeds a USB-C breakout (with 5.1 kΩ CC 
 ### Controls
 
 - **Volume pot (10k linear, with switch):** clicks the radio on at the bottom of its travel. Firmware reads GPIO 4, averages and applies hysteresis, treats the ends as hard 0% and 100%, and maps position to volume with a logarithmic (perceptual) curve. There is no other volume control.
-- **Rotary encoder:** tuning only. There's no physical dial pointer; the screen is the dial. The last dial position is saved to NVS (ESP32 flash) 3 seconds after tuning stops and restored on boot; the simulator keeps it in `.pio/simulator_dial.txt`. Holding the encoder button at power-on starts USB drive mode (below). While playing, holding it for 1.5 s opens the hidden menu (below); a short press just flashes the dial.
+- **Rotary encoder:** tuning (and the hidden menu). There's no physical dial pointer; the screen is the dial. The last dial position is saved to NVS (ESP32 flash) 3 seconds after tuning stops and restored on boot; the simulator keeps it in `.pio/simulator_dial.txt`. Holding the encoder button at power-on starts USB drive mode (below). While playing, holding it for 1.5 s opens the hidden menu (below); a short press just flashes the dial.
 - **Power cycling is normal use:** the pot switch cuts all power. Never write to the SD card while playing (USB drive mode, below, is the one exception, with the radio silent). Boot fast, then `core/WarmUp` plays `/system/boot.mp3` (a warm-up hum) while the radio fades up through its last 1.5 s; with no file, it's just the fade. The station plays muted underneath, so clock-based stations resume "live" automatically.
 
 ### Hidden menu
 
 - Hold the encoder button 1.5 s while playing. Inside: turn to move the highlight, press to pick, hold ~1 s to go back (from the first page, that closes it). It closes by itself after 30 s untouched. The station keeps playing underneath.
-- **Settings** page: *Set the time* (shows the current time), *Exit*.
-- **Set the time** page: Hour, Minute, Day (with weekday), Month, Year, Save, Cancel. Press a field to change it with the knob (values wrap; the day follows the month length), press again to stop. Save sets the clock with seconds at 0 and shows "Time set".
-- `core/Menu` holds the pages and rules (unit-tested in `test_menu`); `core/Radio` turns the button into click/hold and hands the knob to the menu while it's open; `ui/RoundDial` draws it as a card inside the scale ring. Screens show the menu whenever `DisplayState::menu` (its title) is set.
-- Ideas for more entries: daylight saving, sleep timer, alarm, night dimming / brightness, "what's this song?", station guide, start USB drive mode, a personal message or about screen, card/clock info.
+- **Settings** page: *Now playing*, *Station guide*, *Sleep timer*, *Screen*, *Set the time*, *Daylight saving*, *Radio info*, *USB drive*, the personal message (if there is one), *Exit*.
+- **Now playing:** station, title and artist, and time into it ("1:23 of 3:05"). Titles come from `titles.txt`, which the prep tool writes into each category folder from the source file names ("Title - Artist"); without it the card file name is used. DJ, ID and ad breaks say what they are. The lookup reads titles.txt 512 bytes per loop pass, so a long file never stalls the audio.
+- **Station guide:** every station with its frequency, in dial order, leaving out any with `"hidden": true` in `station.json` (the 107.9 one). Press one to tune to it; the menu closes.
+- **Sleep timer:** Off, 15, 30, 45, 60, 90, 120 min; press, turn, press. When it runs out, sound and screen fade to nothing over 30 s. The station keeps playing silently underneath, so any touch (dial, button, volume knob) wakes it, fading back up in 1.5 s; that touch does nothing else. The power switch still cuts power as usual.
+- **Screen:** Brightness (10–100%), Night dim (Off, 5–50%) from Night from to Night until (default 22:00–07:00). The screen shows a level while it's being changed. The TFT backlight is PWM; the OLED uses its contrast setting and switches off at 0.
+- **Set the time:** Hour, Minute, Day (with weekday), Month, Year, Save, Cancel. Press a field to change it with the knob (values wrap; the day follows the month length), press again to stop. Save sets the clock with seconds at 0 and shows "Time set".
+- **Daylight saving:** Off or Auto (US rules: forward 02:00 on the second Sunday of March, back 02:00 on the first Sunday of November). The RTC keeps wall time, so `core/Dst` moves it an hour at each change; whether the clock is on daylight time is saved, so a change missed while switched off is caught up at the next power-on, and the repeated hour in November doesn't move it twice. Turning it on, or setting the time, works out daylight/standard from the time shown.
+- **Radio info:** card size and free space, clock chip, stations, firmware build date.
+- **USB drive:** asks first (Cancel highlighted), then restarts straight into USB drive mode (a flag in RTC memory), no button-holding at power-on needed.
+- **Personal message:** `/system/message.txt` on the card. The first line is its menu entry and title, the rest is the text (wrapped, the knob scrolls). Curly quotes and accents are turned into plain ASCII for the fonts. No file, no entry.
+- Saved settings (brightness, night dim, daylight saving) live in NVS next to the dial position (`Settings::loadInt/saveInt`); the simulator keeps them in `.pio/simulator_settings.txt`. Serial commands `prefs` and `info` show them.
+- `core/Menu` holds the pages and rules (unit-tested in `test_menu`), and asks `MenuHost` (implemented by `core/Radio`) for what it shows; `core/Radio` turns the button into click/hold and hands the knob to the menu while it's open; `ui/RoundDial` draws it as a card inside the scale ring, with text pages as centered lines. Screens show the menu whenever `DisplayState::menu` (its title) is set.
+- Ideas for more entries: alarm, a "what's on later" schedule peek, a date-triggered greeting.
 
 ### USB drive mode
 
-- Hold the encoder button while switching the radio on, with the **native USB port** (not COM) plugged into the computer. The SD card shows up as a USB drive and the round display reads e.g. "USB DRIVE 16 MHZ" (the dial flashes while data moves). Eject it in Finder and the radio restarts and plays.
+- Hold the encoder button while switching the radio on (or pick *USB drive* in the hidden menu), with the **native USB port** (not COM) plugged into the computer. The SD card shows up as a USB drive and the round display reads e.g. "USB DRIVE 16 MHZ" (the dial flashes while data moves). Eject it in Finder and the radio restarts and plays.
 - `platform/esp32/UsbDrive`: TinyUSB mass storage, moving up to 8 sectors per card command through the SD library's sector I/O. The radio doesn't start, so the computer is the only thing using the card.
 - **Card clock:** playback runs the card at 4 MHz (`kSdSpiHz`). Drive mode tries 16, 10 and 8 MHz at startup and uses the fastest that reads back the same data as 4 MHz, twice. Reads run at about 0.5 MB/s: fine for a few songs; a full card load is much faster in a card reader. Without the faster clock and multi-sector reads, macOS gives up mounting after 20 s while still reading the FAT.
 - **Writes are verified:** each one is read back and compared. On any card error the SD library marks the card not ready until it's remounted, so the loop remounts it at 4 MHz (staying there) and the transfer is tried once more; if that fails too, the computer is told and the copy fails visibly ("USB ERRORS" on the display). Remounting runs on the loop, since TinyUSB's callbacks have only a 4 KB stack.
@@ -124,6 +133,8 @@ src/
     Effects        # vintage EQ / band-pass, crackle, volume
     Radio          # ties it together; the main state machine
     Menu           # the hidden settings menu (hold the encoder button)
+    Prefs, Dst     # its saved settings; US daylight saving rules
+    Titles         # song titles for "Now playing" (titles.txt)
   ui/              # how each screen looks: DisplayState -> pixels. Shared by both targets, no hardware access
     Waveform       # the 128x32 OLED: an oscilloscope trace of the audio, on Framebuffer
     RoundDial      # the 240x240 round TFT, with LovyanGFX sprites
@@ -166,11 +177,12 @@ MP3 decoding should use the same decoder on both targets (for example, the decod
 /system/
   config.json            # dial range, station frequencies, signal falloff
   boot.mp3               # optional tube warm-up sound; tools/prep/make_boot_sound.py makes one
+  message.txt            # optional personal message for the hidden menu (first line = title)
 /stations/
   01_crooner/
     station.json         # name, frequency, break rules
     schedule.txt         # GENERATED by tools/prep — do not hand-edit
-    music/  dj/  ids/  ads/
+    music/  dj/  ids/  ads/   # each with titles.txt, GENERATED
   02_news/
     station.json
     schedule.txt
