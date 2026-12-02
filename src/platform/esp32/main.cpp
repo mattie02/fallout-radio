@@ -9,12 +9,15 @@
 //   display                      print stats for both screens
 //   bootlog                      how far this and the previous power-on got
 //   usbdrive                     what the last USB drive session did
+//   i2c                          SDA/SCL idle levels and every device on the bus
 
 #include <Arduino.h>
 
 #include <cstdlib>
 #include <cstring>
 
+#include <Wire.h>
+#include <driver/gpio.h>
 #include <esp_task_wdt.h>
 
 #include "core/CivilTime.h"
@@ -22,6 +25,7 @@
 #include "platform/esp32/BootLog.h"
 #include "platform/esp32/Esp32Platform.h"
 #include "platform/esp32/Esp32Tft.h"
+#include "platform/esp32/Pins.h"
 #include "platform/esp32/UsbDrive.h"
 
 // minimp3 keeps ~16 KB of scratch on the stack while decoding a frame; the
@@ -157,6 +161,45 @@ void printDisplay() {
                   static_cast<unsigned>(ESP.getFreePsram()));
 }
 
+const char* i2cName(uint8_t addr) {
+    switch (addr) {
+        case 0x3C: case 0x3D: return " (SSD1306 OLED)";
+        case 0x68: return " (DS3231 RTC)";
+        case 0x57: return " (AT24C32 EEPROM on the RTC board)";
+        default: return "";
+    }
+}
+
+// Reads both lines (the I2C pins stay readable as open-drain inputs), then
+// probes every 7-bit address. Both boards carry pull-ups, so idle lines read high.
+void printI2c() {
+    Wire.begin(radio::pins::kI2cSda, radio::pins::kI2cScl, radio::pins::kI2cHz);  // no-op if already running
+    const int sda = gpio_get_level(static_cast<gpio_num_t>(radio::pins::kI2cSda));
+    const int scl = gpio_get_level(static_cast<gpio_num_t>(radio::pins::kI2cScl));
+    out->printf("SDA (GPIO %d): %s   SCL (GPIO %d): %s\n", radio::pins::kI2cSda, sda ? "high" : "LOW",
+                radio::pins::kI2cScl, scl ? "high" : "LOW");
+    if (!sda || !scl) {
+        out->println("a line is held low: shorted to GND, or a module is unpowered or wired wrong.");
+        out->println("skipping the scan (it would only time out).");
+        return;
+    }
+    int found = 0;
+    for (uint8_t addr = 0x08; addr <= 0x77; ++addr) {
+        Wire.beginTransmission(addr);
+        if (Wire.endTransmission() == 0) {
+            out->printf("  0x%02X%s\n", addr, i2cName(addr));
+            ++found;
+        }
+        esp_task_wdt_reset();
+    }
+    if (found == 0) {
+        out->println("no devices answered. Lines idle high, so pull-ups are present: check that");
+        out->println("GPIO 8 reaches SDA and GPIO 9 reaches SCL on each module (not swapped or off by a pin).");
+    } else {
+        out->printf("%d device(s); expected 0x3C (OLED), 0x57 and 0x68 (RTC board)\n", found);
+    }
+}
+
 void runCommand(const char* line) {
     if (std::strncmp(line, "time ", 5) == 0) {
         radio::CivilTime t;
@@ -176,6 +219,8 @@ void runCommand(const char* line) {
         bootLog.report(*out);
     } else if (std::strcmp(line, "usbdrive") == 0) {
         radio::reportUsbDrive(*out);
+    } else if (std::strcmp(line, "i2c") == 0) {
+        printI2c();
     } else if (std::strncmp(line, "volume ", 7) == 0) {
         radioApp.setVolume(static_cast<float>(std::atof(line + 7)));
         out->printf("volume %.2f\n", std::atof(line + 7));
@@ -183,7 +228,7 @@ void runCommand(const char* line) {
         radioApp.tuneTo(static_cast<float>(std::atof(line + 5)));
         printStatus();
     } else {
-        out->println("commands: time YYYY-MM-DD HH:MM[:SS] | tune MHZ | volume 0..1 | status | audio | display | bootlog | usbdrive");
+        out->println("commands: time YYYY-MM-DD HH:MM[:SS] | tune MHZ | volume 0..1 | status | audio | display | bootlog | usbdrive | i2c");
     }
 }
 
