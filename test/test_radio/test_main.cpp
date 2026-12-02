@@ -94,6 +94,97 @@ void test_button_flashes_display() {
     TEST_ASSERT_FALSE(r.display.state.flash);
 }
 
+// Holds the button down from now, stepping the clock by `ms` per update.
+void holdFor(Rig& r, uint32_t total, uint32_t step = 100) {
+    r.input.holding = true;
+    r.input.next.pressed = true;
+    for (uint32_t t = 0; t < total; t += step) {
+        r.radio.update();
+        r.clock.ms += step;
+    }
+    r.radio.update();
+}
+
+void release(Rig& r) {
+    r.input.holding = false;
+    r.radio.update();
+}
+
+void test_holding_the_button_opens_the_menu() {
+    Rig r;
+    r.radio.begin();
+    r.radio.update();
+    holdFor(r, 1000);  // not long enough yet
+    TEST_ASSERT_FALSE(r.radio.menuOpen());
+    holdFor(r, 600);  // still the same press: 1.6 s in all
+    TEST_ASSERT_TRUE(r.radio.menuOpen());
+    TEST_ASSERT_EQUAL_STRING("Settings", r.display.state.menu);  // opens while still held
+    release(r);  // letting go after a hold isn't a click
+    TEST_ASSERT_TRUE(r.radio.menuOpen());
+    TEST_ASSERT_EQUAL_STRING("Settings", r.display.state.menu);
+}
+
+void test_short_press_flashes_and_does_not_open_the_menu() {
+    Rig r;
+    r.radio.begin();
+    r.radio.update();
+    holdFor(r, 300);
+    release(r);
+    TEST_ASSERT_FALSE(r.radio.menuOpen());
+    TEST_ASSERT_EQUAL_STRING("", r.display.state.menu);
+}
+
+void test_knob_drives_the_menu_not_the_dial() {
+    Rig r;
+    r.radio.begin();
+    r.radio.update();
+    const int dial = r.radio.dial();
+    holdFor(r, 1600);
+    release(r);
+    r.input.next.dialSteps = 1;
+    r.radio.update();
+    TEST_ASSERT_EQUAL(dial, r.radio.dial());
+    TEST_ASSERT_EQUAL(1, r.display.state.selected);  // highlight moved to Exit
+    holdFor(r, 300);  // click
+    release(r);
+    TEST_ASSERT_FALSE(r.radio.menuOpen());  // Exit
+    r.input.next.dialSteps = 1;
+    r.radio.update();
+    TEST_ASSERT_EQUAL(dial + 1, r.radio.dial());  // the knob tunes again
+}
+
+void test_hold_inside_the_menu_goes_back() {
+    Rig r;
+    r.radio.begin();
+    r.radio.update();
+    holdFor(r, 1600);
+    release(r);
+    holdFor(r, 300);  // click: Set the time
+    release(r);
+    TEST_ASSERT_EQUAL_STRING("Set the time", r.display.state.menu);
+    holdFor(r, 900);  // a hold inside the menu: back
+    release(r);
+    TEST_ASSERT_EQUAL_STRING("Settings", r.display.state.menu);
+    holdFor(r, 900);
+    release(r);
+    TEST_ASSERT_FALSE(r.radio.menuOpen());
+}
+
+void test_menu_closes_after_a_while_untouched() {
+    Rig r;
+    r.radio.begin();
+    r.radio.update();
+    holdFor(r, 1600);
+    release(r);
+    r.clock.ms += 29000;
+    r.radio.update();
+    TEST_ASSERT_TRUE(r.radio.menuOpen());
+    r.clock.ms += 1500;
+    r.radio.update();
+    TEST_ASSERT_FALSE(r.radio.menuOpen());
+    TEST_ASSERT_EQUAL_STRING("", r.display.state.menu);
+}
+
 void test_display_shows_station_and_volume() {
     Rig r;
     addStation(r.storage, "01_a", R"({"name": "Country", "frequency": 91.5})", "");
@@ -259,6 +350,11 @@ int main() {
     RUN_TEST(test_dial_clamps_to_range);
     RUN_TEST(test_dial_range_from_config);
     RUN_TEST(test_button_flashes_display);
+    RUN_TEST(test_holding_the_button_opens_the_menu);
+    RUN_TEST(test_short_press_flashes_and_does_not_open_the_menu);
+    RUN_TEST(test_knob_drives_the_menu_not_the_dial);
+    RUN_TEST(test_hold_inside_the_menu_goes_back);
+    RUN_TEST(test_menu_closes_after_a_while_untouched);
     RUN_TEST(test_display_shows_station_and_volume);
     RUN_TEST(test_display_gets_audio_even_with_volume_down);
     RUN_TEST(test_dial_restored_at_boot);

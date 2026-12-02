@@ -30,6 +30,19 @@ constexpr int kClockY = 189;
 constexpr int kVolumeOuter = 111;
 constexpr int kVolumeInner = 106;
 
+// The hidden menu: a card inside the scale's ticks.
+constexpr int kCardRadius = 98;
+constexpr int kMenuTitleY = 54;
+constexpr int kMenuRuleY = 69;
+constexpr int kMenuFirstRowY = 84;
+constexpr int kMenuRowStep = 21;
+constexpr int kMenuVisibleRows = 5;
+constexpr int kMenuLabelX = 44;
+constexpr int kMenuValueX = 196;
+constexpr int kMenuHintY = 199;
+constexpr int kMenuTitleMaxWidth = 110;
+constexpr int kMenuHintMaxWidth = 96;
+
 struct Rgb {
     float r, g, b;
 };
@@ -47,6 +60,8 @@ const uint32_t kEyeBody = rgb(28, 22, 16);
 const uint32_t kEyeGlow = rgb(90, 255, 130);
 const uint32_t kEyeShade = rgb(8, 44, 22);
 const uint32_t kFlash = rgb(255, 250, 225);
+const uint32_t kCard = rgb(250, 236, 196);
+const uint32_t kHighlight = rgb(230, 196, 128);
 
 float lerp(float a, float b, float t) { return a + (b - a) * t; }
 
@@ -70,6 +85,7 @@ struct RoundDial::Impl {
 
     void drawFace(int dialMin, int dialMax);
     void drawFrame(const DisplayState& s);
+    void drawMenu(const DisplayState& s);
 };
 
 // Slow (a gradient, every label) but only done when the dial range changes,
@@ -126,8 +142,70 @@ void RoundDial::Impl::drawFace(int dialMin, int dialMax) {
     face.fillSmoothCircle(kCenter, kEyeY, kEyeRadius + 3, kEyeBody);
 }
 
+// Title, a rule, up to kMenuVisibleRows rows (scrolling to keep the highlight
+// in view), and a hint at the bottom. The highlighted row sits on a brass bar
+// with a red pointer; a value being changed turns red.
+void RoundDial::Impl::drawMenu(const DisplayState& s) {
+    frame.fillSmoothCircle(kCenter, kCenter, kCardRadius, kCard);
+    frame.drawCircle(kCenter, kCenter, kCardRadius, kInkSoft);
+    frame.setTextSize(1);
+
+    frame.setFont(&lgfx::fonts::Satisfy_24);
+    frame.setTextDatum(lgfx::middle_center);
+    frame.setTextColor(kInk);
+    const int tw = frame.textWidth(s.menu);
+    frame.setTextSize(tw > kMenuTitleMaxWidth ? static_cast<float>(kMenuTitleMaxWidth) / tw : 1.0f);
+    frame.drawString(s.menu, kCenter, kMenuTitleY);
+    frame.setTextSize(1);
+    frame.drawFastHLine(kCenter - 60, kMenuRuleY, 120, kInkSoft);
+
+    const int count = std::min(s.rowCount, DisplayState::kMenuRows);
+    const int selected = std::min(std::max(s.selected, 0), std::max(count - 1, 0));
+    const int first = std::min(std::max(selected - kMenuVisibleRows / 2, 0),
+                               std::max(count - kMenuVisibleRows, 0));
+    frame.setFont(&lgfx::fonts::FreeSerifBold9pt7b);
+    for (int i = first; i < count && i < first + kMenuVisibleRows; ++i) {
+        const int y = kMenuFirstRowY + (i - first) * kMenuRowStep;
+        const bool on = i == selected;
+        if (on) {
+            frame.fillSmoothRoundRect(kMenuLabelX - 14, y - 10, kMenuValueX - kMenuLabelX + 22, 21, 6,
+                                      kHighlight);
+            frame.fillTriangle(kMenuLabelX - 10, y - 5, kMenuLabelX - 10, y + 5, kMenuLabelX - 4, y,
+                               kNeedle);
+        }
+        frame.setTextColor(on ? kInk : kInkSoft);
+        frame.setTextDatum(lgfx::middle_left);
+        frame.drawString(s.rows[i].label, kMenuLabelX, y);
+        if (s.rows[i].value[0]) {
+            frame.setTextColor(on && s.editing ? kNeedle : kInk);
+            frame.setTextDatum(lgfx::middle_right);
+            frame.drawString(s.rows[i].value, kMenuValueX, y);
+        }
+    }
+    // More above / below.
+    if (first > 0) frame.fillTriangle(kCenter - 5, kMenuRuleY + 8, kCenter + 5, kMenuRuleY + 8, kCenter, kMenuRuleY + 3, kInkSoft);
+    if (first + kMenuVisibleRows < count) {
+        const int y = kMenuFirstRowY + kMenuVisibleRows * kMenuRowStep - 9;
+        frame.fillTriangle(kCenter - 5, y, kCenter + 5, y, kCenter, y + 5, kInkSoft);
+    }
+
+    if (s.hint[0]) {
+        frame.setFont(&lgfx::fonts::FreeSerif9pt7b);
+        frame.setTextDatum(lgfx::middle_center);
+        frame.setTextColor(kInkSoft);
+        const int hw = frame.textWidth(s.hint);
+        frame.setTextSize(hw > kMenuHintMaxWidth ? static_cast<float>(kMenuHintMaxWidth) / hw : 1.0f);
+        frame.drawString(s.hint, kCenter, kMenuHintY);
+        frame.setTextSize(1);
+    }
+}
+
 void RoundDial::Impl::drawFrame(const DisplayState& s) {
     std::memcpy(frame.getBuffer(), face.getBuffer(), kSize * kSize * sizeof(uint16_t));
+    if (s.menu[0]) {
+        drawMenu(s);
+        return;
+    }
     char text[16];
 
     // Magic eye: the dark wedge at the top closes as the signal comes in.

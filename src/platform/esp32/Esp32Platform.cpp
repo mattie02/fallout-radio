@@ -181,6 +181,7 @@ InputState Esp32Input::read() {
         stablePressed_ = raw;
         s.pressed = raw;
     }
+    s.held = stablePressed_;
 
     // Volume pot: an averaged reading every 20 ms (each analogRead takes
     // ~10 us, so this costs well under 1% of the loop).

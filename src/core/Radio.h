@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "core/Config.h"
+#include "core/Menu.h"
 #include "core/Mixer.h"
 #include "core/Schedule.h"
 #include "core/StationPlayer.h"
@@ -68,6 +69,7 @@ public:
 
     const std::vector<Station>& stations() const { return stations_; }
     Status status() const;
+    bool menuOpen() const { return menu_.isOpen(); }
 
 private:
     static constexpr size_t kAudioBlock = 256;
@@ -88,6 +90,11 @@ private:
     static std::string schedulePath(const Station& s);
     void render();
     void saveDialWhenSettled(uint32_t ms);
+    enum class Button { None, Click, Hold };
+    Button button(const InputState& in, uint32_t ms);
+    // The hidden menu takes the encoder while it's open. Returns true if it
+    // used the input (then the dial doesn't move).
+    bool updateMenu(const InputState& in, Button b, uint32_t ms);
 
     Platform& p_;
     StationPlayer player_;
@@ -138,6 +145,12 @@ private:
     float shownKnob_ = -1;
     uint32_t flashUntil_ = 0;
     bool flashing_ = false;
+
+    Menu menu_;
+    uint32_t menuActiveMs_ = 0;  // last input while the menu was open
+    bool buttonDown_ = false;
+    uint32_t buttonDownMs_ = 0;
+    bool holdFired_ = false;  // this press already counted as a hold
 };
 
 }  // namespace radio

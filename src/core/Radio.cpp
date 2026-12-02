@@ -17,6 +17,11 @@ constexpr int64_t kRecoveryMinMs = 2000;
 constexpr int64_t kRecoveryMaxMs = 30000;
 constexpr float kKnobRedrawStep = 0.02f;
 constexpr uint32_t kDialSaveDelayMs = 3000;
+// Hidden menu: hold the button this long to open it; inside, a shorter hold
+// goes back. It closes by itself after a while with no input.
+constexpr uint32_t kMenuOpenHoldMs = 1500;
+constexpr uint32_t kMenuBackHoldMs = 800;
+constexpr uint32_t kMenuIdleMs = 30000;
 constexpr int kForceRestart = -2;  // playerStation_ value that no target matches
 
 int tenths(float mhz) { return static_cast<int>(std::lround(mhz * 10.0f)); }
@@ -252,7 +257,9 @@ void Radio::update() {
             }
         }
     }
-    if (in.dialSteps != 0) {
+    const uint32_t ms = p_.clock.millis();
+    const Button b = button(in, ms);
+    if (!updateMenu(in, b, ms) && in.dialSteps != 0) {
         const int d = std::min(std::max(dial_ + in.dialSteps, dialMin_), dialMax_);
         if (d != dial_) {
             dial_ = d;
@@ -261,8 +268,7 @@ void Radio::update() {
         }
     }
 
-    const uint32_t ms = p_.clock.millis();
-    if (in.pressed) {
+    if (in.pressed && !menu_.isOpen()) {
         flashing_ = true;
         flashUntil_ = ms + kPressFlashMs;
         dirty_ = true;
@@ -287,6 +293,49 @@ void Radio::update() {
         render();
         dirty_ = false;
     }
+}
+
+// A click is a press let go before the hold time; a hold fires once, while
+// still held, so the menu opens without waiting for the release.
+Radio::Button Radio::button(const InputState& in, uint32_t ms) {
+    // Pressed and released between two reads (fast taps in the simulator).
+    if (in.pressed && !in.held && !buttonDown_) return Button::Click;
+    if (in.held && !buttonDown_) {
+        buttonDown_ = true;
+        buttonDownMs_ = ms;
+        holdFired_ = false;
+    } else if (!in.held && buttonDown_) {
+        buttonDown_ = false;
+        return holdFired_ ? Button::None : Button::Click;
+    }
+    const uint32_t holdMs = menu_.isOpen() ? kMenuBackHoldMs : kMenuOpenHoldMs;
+    if (buttonDown_ && !holdFired_ && ms - buttonDownMs_ >= holdMs) {
+        holdFired_ = true;
+        return Button::Hold;
+    }
+    return Button::None;
+}
+
+bool Radio::updateMenu(const InputState& in, Button b, uint32_t ms) {
+    if (!menu_.isOpen()) {
+        if (b != Button::Hold) return false;
+        menu_.open();
+        menuActiveMs_ = ms;
+        flashing_ = false;
+        dirty_ = true;
+        return true;
+    }
+    bool changed = false;
+    if (in.dialSteps != 0) changed |= menu_.turn(in.dialSteps);
+    if (b == Button::Click) changed |= menu_.click(p_.clock);
+    if (b == Button::Hold) changed |= menu_.back();
+    if (in.dialSteps != 0 || b != Button::None || buttonDown_) menuActiveMs_ = ms;
+    if (menu_.isOpen() && ms - menuActiveMs_ >= kMenuIdleMs) {
+        menu_.close();
+        changed = true;
+    }
+    if (changed) dirty_ = true;
+    return true;
 }
 
 void Radio::saveDialWhenSettled(uint32_t ms) {
@@ -327,6 +376,7 @@ void Radio::render() {
     d.minute = static_cast<int>(secOfDay / 60 % 60);
     d.volume = shownKnob_;
     d.flash = flashing_;
+    menu_.fill(d, p_.clock.now());
     p_.display.show(d);
 }
 

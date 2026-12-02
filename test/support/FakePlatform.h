@@ -34,10 +34,12 @@ struct FakeAudio : AudioOut {
 
 struct FakeInput : Input {
     InputState next;
+    bool holding = false;  // the button is down (InputState::held), until cleared
     bool begin() override { return true; }
     InputState read() override {
         InputState s = next;
         next = {};
+        s.held = holding;
         return s;
     }
 };
@@ -61,9 +63,15 @@ struct FakeDisplay : Display {
 struct FakeClock : Clock {
     int64_t t = 0;
     uint32_t ms = 0;
+    int sets = 0;
     bool begin() override { return true; }
     int64_t now() override { return t; }
     uint32_t millis() override { return ms; }
+    bool set(int64_t s) override {
+        t = s;
+        ++sets;
+        return true;
+    }
 };
 
 class MemoryFile : public File {
