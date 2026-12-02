@@ -7,6 +7,11 @@ Numbers stay stable across runs via a .prep.json manifest in each output
 folder. Outside station categories (e.g. source/system/boot.wav) files keep
 their sanitized name.
 
+Each category folder also gets titles.txt, for the radio's "Now playing":
+one line per MP3, "NNN_name.mp3<TAB>Title - Artist", from the source file's
+name (a leading position number dropped, accents removed for the radio's
+fonts).
+
 Optional per-clip metadata: source/.../<category>/meta.json, keyed by source
 filename, e.g. {"bulletin.wav": {"category": "local", "date": "12-25",
 "arc": "fair", "order": 2}}. It is written next to the MP3s as clips.json,
@@ -15,6 +20,7 @@ keyed by output filename.
 
 from __future__ import annotations
 
+import html
 import json
 import re
 import unicodedata
@@ -29,11 +35,22 @@ MANIFEST = ".prep.json"
 META_IN = "meta.json"
 META_OUT = "clips.json"
 META_KEYS = {"category", "date", "arc", "order"}
+TITLES = "titles.txt"
 
 
 def sanitize(stem: str) -> str:
     ascii_stem = unicodedata.normalize("NFKD", stem).encode("ascii", "ignore").decode()
     return re.sub(r"[^a-z0-9]+", "_", ascii_stem.lower()).strip("_") or "clip"
+
+
+def display_title(stem: str) -> str:
+    """'05 Bésame Mucho - Trío Los Panchos' -> 'Besame Mucho - Trio Los Panchos'."""
+    m = re.match(r"(\d{1,3})[ _-]+(.*)", stem)
+    if m:
+        stem = m.group(2)
+    stem = html.unescape(stem)  # downloads sometimes say "&amp;"
+    ascii_stem = unicodedata.normalize("NFKD", stem).encode("ascii", "ignore").decode()
+    return " ".join(ascii_stem.replace("\t", " ").split()) or "clip"
 
 
 def numbered_name(category: str, number: int, stem: str) -> str:
@@ -116,6 +133,14 @@ def plan_folder(src_dir: Path, dst_dir: Path, rel: Path, log) -> list[Job]:
 
     if sources or manifest_path.exists():
         _write_json(manifest_path, {"sources": manifest})
+
+    titles_path = dst_dir / TITLES
+    if numbered and manifest:
+        lines = sorted(f"{m['out']}\t{display_title(Path(src).stem)}\n" for src, m in manifest.items())
+        titles_path.parent.mkdir(parents=True, exist_ok=True)
+        titles_path.write_text("".join(lines))
+    elif titles_path.exists():
+        titles_path.unlink()
 
     meta_in = _load_json(src_dir / META_IN, {})
     meta_out = {}

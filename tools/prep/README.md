@@ -16,13 +16,15 @@ python3 -m unittest discover -s tools/prep/tests
 ## Folders
 
 - `source/` (not in git): raw audio in any format ffmpeg reads, mirroring the card layout, e.g. `source/stations/01_crooner/music/Blue Moon.flac`, `source/system/boot.wav`.
-- `content/`: the SD card. `station.json` and `system/config.json` are hand-written and tracked; MP3s, `schedule.txt`, `clips.json` and `.prep.json` are generated and ignored by git.
+- `content/`: the SD card. `station.json` and `system/config.json` are hand-written and tracked; MP3s, `schedule.txt`, `clips.json`, `titles.txt` and `.prep.json` are generated and ignored by git.
 
 ## convert
 
 Every audio file in `source/` becomes a mono, 44.1 kHz, CBR 128 kbps MP3, loudness-normalized to −16 LUFS (two-pass `loudnorm`), with no ID3 tags and no Xing header. That means the file is MP3 frames from byte 0 at exactly 16,000 bytes per second, so time *t* ms is at about byte *t* × 16.
 
 Files inside `stations/<station>/<category>/` are named `NNN_name.mp3`: lowercase, `_` for anything else. A source named `05 Stardust.flac` keeps number 5; other files get the next free number. Numbers stay the same across runs (recorded in `.prep.json`), and names are shortened so `category/NNN_name.mp3` fits in 44 characters. Only new or changed files are converted. Deleting a source file deletes its MP3.
+
+Each category folder also gets `titles.txt`, which the radio's hidden menu shows under "Now playing": one line per MP3, `NNN_name.mp3<TAB>Title - Artist`, taken from the source file's name (`Blue Moon - Billie Holiday.flac`), with a leading position number dropped and accents removed (the radio's fonts are plain ASCII). The part after the last ` - ` is shown as the artist.
 
 ### Per-clip metadata
 

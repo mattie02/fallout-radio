@@ -74,6 +74,8 @@ public:
     // False if no OLED answers: then nothing runs and audio() does nothing.
     bool begin();
     void audio(const int16_t* samples, size_t count);
+    // 0..1; 0 turns the panel off.
+    void setBrightness(float level) { brightness_ = static_cast<uint8_t>(level * 255 + 0.5f); }
 
     struct Stats {
         bool present = false;
@@ -90,6 +92,7 @@ private:
     portMUX_TYPE lock_ = portMUX_INITIALIZER_UNLOCKED;
     WaveformCapture capture_;
     std::atomic<uint32_t> frames_{0}, pushUs_{0};
+    std::atomic<uint8_t> brightness_{255};
 };
 
 class Esp32Clock : public Clock {
@@ -118,6 +121,7 @@ private:
 class Esp32Storage : public Storage {
 public:
     bool begin() override;
+    bool mounted() const { return ok_; }
     bool exists(const char* path) override;
     std::unique_ptr<File> open(const char* path) override;
     bool list(const char* dir, std::vector<std::string>& names) override;
@@ -141,6 +145,8 @@ class Esp32Settings : public Settings {
 public:
     bool loadDial(int& dial) override;
     void saveDial(int dial) override;
+    bool loadInt(const char* key, int& value) override;
+    void saveInt(const char* key, int value) override;
 
     // Diagnostics: how long the last save stalled the loop, and how many ran.
     uint32_t lastSaveUs() const { return lastSaveUs_; }
@@ -152,6 +158,20 @@ private:
     bool opened_ = false;
     uint32_t lastSaveUs_ = 0;
     uint32_t saves_ = 0;
+};
+
+class Esp32System : public System {
+public:
+    Esp32System(Esp32Clock& clock, Esp32Storage& storage) : clock_(clock), storage_(storage) {}
+    Info info() override;
+    bool startUsbDrive() override;  // restarts into USB drive mode
+
+    uint32_t lastInfoUs() const { return lastInfoUs_; }  // how long info() took
+
+private:
+    Esp32Clock& clock_;
+    Esp32Storage& storage_;
+    uint32_t lastInfoUs_ = 0;
 };
 
 }  // namespace radio

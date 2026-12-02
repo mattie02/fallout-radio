@@ -34,6 +34,7 @@ struct StationInfo {
     std::string dir;  // folder name, e.g. "01_crooner"
     std::string name;
     float frequencyMhz = 0;
+    bool hidden = false;  // "hidden": true keeps it out of the station guide
 };
 
 // Missing keys keep their defaults. Returns false if the file is missing or

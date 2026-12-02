@@ -62,6 +62,9 @@ struct DriveLog {
     uint32_t ejected;
 };
 RTC_NOINIT_ATTR DriveLog lastDrive;
+// Set by restartAsUsbDrive(); survives the software restart, not a power-off.
+constexpr uint32_t kDriveOnRestart = 0x55534244;  // "USBD"
+RTC_NOINIT_ATTR uint32_t driveOnRestart;
 DriveLog& logged = lastDrive;
 
 USBMSC msc;
@@ -239,7 +242,16 @@ void reportUsbDrive(Print& out) {
                d.readErrors, d.writeErrors, d.verifyFails, d.recoveries, d.hostErrors);
 }
 
+void restartAsUsbDrive() {
+    driveOnRestart = kDriveOnRestart;
+    esp_restart();
+}
+
 bool usbDriveRequested() {
+    if (driveOnRestart == kDriveOnRestart) {
+        driveOnRestart = 0;
+        return true;
+    }
     pinMode(pins::kEncoderSw, INPUT_PULLUP);
     delay(20);  // let the pull-up settle
     for (int i = 0; i < 5; ++i) {

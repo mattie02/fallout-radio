@@ -142,6 +142,18 @@ struct FakeSettings : Settings {
     bool hasDial = false;
     int dial = 0;
     int saves = 0;
+    std::map<std::string, int> ints;
+    int intSaves = 0;
+    bool loadInt(const char* key, int& value) override {
+        auto it = ints.find(key);
+        if (it == ints.end()) return false;
+        value = it->second;
+        return true;
+    }
+    void saveInt(const char* key, int value) override {
+        ints[key] = value;
+        ++intSaves;
+    }
     bool loadDial(int& d) override {
         if (hasDial) d = dial;
         return hasDial;
@@ -153,6 +165,16 @@ struct FakeSettings : Settings {
     }
 };
 
+struct FakeSystem : System {
+    Info details;
+    int usbDriveRequests = 0;
+    Info info() override { return details; }
+    bool startUsbDrive() override {
+        ++usbDriveRequests;
+        return false;
+    }
+};
+
 struct FakePlatform {
     FakeAudio audio;
     FakeInput input;
@@ -160,7 +182,8 @@ struct FakePlatform {
     FakeClock clock;
     MemoryStorage storage;
     FakeSettings settings;
-    Platform platform{audio, input, display, clock, storage, settings};
+    FakeSystem system;
+    Platform platform{audio, input, display, clock, storage, settings, system};
 };
 
 // Reads a file next to the calling test source (pass __FILE__).

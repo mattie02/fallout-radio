@@ -102,8 +102,9 @@ int main(int argc, char** argv) {
         radio::DesktopDisplay display(screen);
         radio::DesktopClock clock;
         radio::DesktopStorage storage(contentDir);
-        radio::DesktopSettings settings(".pio/simulator_dial.txt");
-        radio::Platform platform{audio, input, display, clock, storage, settings};
+        radio::DesktopSettings settings(".pio/simulator_dial.txt", ".pio/simulator_settings.txt");
+        radio::DesktopSystem sys;
+        radio::Platform platform{audio, input, display, clock, storage, settings, sys};
 
         clock.resetToRealTime();
         if (startTime) {

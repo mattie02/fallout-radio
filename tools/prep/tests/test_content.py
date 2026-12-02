@@ -6,7 +6,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from radioprep.content import MANIFEST, META_OUT, numbered_name, plan_folder, sanitize  # noqa: E402
+from radioprep.content import (  # noqa: E402
+    MANIFEST, META_OUT, TITLES, display_title, numbered_name, plan_folder, sanitize)
 from radioprep.schedule import PATH_WIDTH  # noqa: E402
 
 
@@ -15,6 +16,12 @@ class NamingTest(unittest.TestCase):
         self.assertEqual(sanitize("Moonlight Serenade (1939)"), "moonlight_serenade_1939")
         self.assertEqual(sanitize("Café Rêverie"), "cafe_reverie")
         self.assertEqual(sanitize("!!!"), "clip")
+
+    def test_display_title(self):
+        self.assertEqual(display_title("05 Bésame Mucho - Trío Los Panchos"), "Besame Mucho - Trio Los Panchos")
+        self.assertEqual(display_title("1999-4-21 Coast To Coast AM"), "1999-4-21 Coast To Coast AM")
+        self.assertEqual(display_title("If I  Didn't\tCare"), "If I Didn't Care")
+        self.assertEqual(display_title("Fusion &amp; Oil"), "Fusion & Oil")
 
     def test_numbered_name_fits_record(self):
         name = numbered_name("music", 7, "a" * 100)
@@ -53,6 +60,17 @@ class PlanFolderTest(unittest.TestCase):
             "05 Stardust.flac": "005_stardust.mp3",
             "Blue Moon.wav": "006_blue_moon.mp3",
         })
+
+    def test_titles_list_every_output(self):
+        self.touch("Blue Moon - Billie Holiday.wav")
+        self.touch("05 Stardust.flac")
+        self.plan()
+        self.assertEqual((self.dst / TITLES).read_text(),
+                         "005_stardust.mp3\tStardust\n006_blue_moon_billie_holiday.mp3\tBlue Moon - Billie Holiday\n")
+        (self.src / "05 Stardust.flac").unlink()
+        (self.src / "Blue Moon - Billie Holiday.wav").unlink()
+        self.plan()
+        self.assertFalse((self.dst / TITLES).exists())
 
     def test_dated_names_keep_their_date(self):
         # A leading year is part of the name, not a chosen position.

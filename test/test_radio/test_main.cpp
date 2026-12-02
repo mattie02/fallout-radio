@@ -144,7 +144,10 @@ void test_knob_drives_the_menu_not_the_dial() {
     r.input.next.dialSteps = 1;
     r.radio.update();
     TEST_ASSERT_EQUAL(dial, r.radio.dial());
-    TEST_ASSERT_EQUAL(1, r.display.state.selected);  // highlight moved to Exit
+    TEST_ASSERT_EQUAL(1, r.display.state.selected);  // highlight moved
+    r.input.next.dialSteps = 50;  // to Exit, the last row
+    r.radio.update();
+    TEST_ASSERT_EQUAL_STRING("Exit", r.display.state.rows[r.display.state.selected].label);
     holdFor(r, 300);  // click
     release(r);
     TEST_ASSERT_FALSE(r.radio.menuOpen());  // Exit
@@ -159,9 +162,9 @@ void test_hold_inside_the_menu_goes_back() {
     r.radio.update();
     holdFor(r, 1600);
     release(r);
-    holdFor(r, 300);  // click: Set the time
+    holdFor(r, 300);  // click: Now playing
     release(r);
-    TEST_ASSERT_EQUAL_STRING("Set the time", r.display.state.menu);
+    TEST_ASSERT_EQUAL_STRING("Now playing", r.display.state.menu);
     holdFor(r, 900);  // a hold inside the menu: back
     release(r);
     TEST_ASSERT_EQUAL_STRING("Settings", r.display.state.menu);
@@ -183,6 +186,191 @@ void test_menu_closes_after_a_while_untouched() {
     r.radio.update();
     TEST_ASSERT_FALSE(r.radio.menuOpen());
     TEST_ASSERT_EQUAL_STRING("", r.display.state.menu);
+}
+
+// Opens the menu and picks a row of its main page.
+void pickMenuRow(Rig& r, int row) {
+    holdFor(r, 1600);
+    release(r);
+    r.input.next.dialSteps = row;
+    r.radio.update();
+    holdFor(r, 100);
+    release(r);
+}
+
+void test_sleep_timer_fades_out_and_any_touch_wakes_it() {
+    Rig r;
+    addTwoStations(r.storage);
+    r.audio.room = 0;
+    r.radio.begin();
+    r.radio.update();
+    pickMenuRow(r, 2);  // Sleep timer: editing
+    r.input.next.dialSteps = 1;  // 15 min
+    r.radio.update();
+    TEST_ASSERT_EQUAL_STRING("15 min", r.display.state.rows[2].value);
+    holdFor(r, 100);
+    release(r);
+    TEST_ASSERT_EQUAL_STRING("Sleep timer set", r.display.state.hint);
+
+    r.clock.ms += 14 * 60000;
+    r.radio.update();
+    TEST_ASSERT_TRUE(r.radio.menuOpen() == false);  // closed by itself, untouched
+    TEST_ASSERT_EQUAL_FLOAT(1, r.display.state.brightness);
+    r.clock.ms += 60000 + 15000;  // run out, and half way through the fade
+    r.radio.update();
+    r.radio.update();
+    TEST_ASSERT_FLOAT_WITHIN(0.05f, 0.5f, r.display.state.brightness);
+    r.clock.ms += 16000;
+    r.radio.update();
+    TEST_ASSERT_TRUE(r.radio.asleep());
+    TEST_ASSERT_EQUAL_FLOAT(0, r.display.state.brightness);
+
+    // Turning the dial wakes it without tuning.
+    const int dial = r.radio.dial();
+    r.input.next.dialSteps = 3;
+    r.radio.update();
+    TEST_ASSERT_FALSE(r.radio.asleep());
+    TEST_ASSERT_EQUAL(dial, r.radio.dial());
+    r.clock.ms += 2000;
+    r.radio.update();
+    TEST_ASSERT_EQUAL_FLOAT(1, r.display.state.brightness);
+    r.input.next.dialSteps = 3;  // now it tunes again
+    r.radio.update();
+    TEST_ASSERT_EQUAL(dial + 3, r.radio.dial());
+}
+
+void test_sleep_wake_by_holding_the_button_does_not_open_the_menu() {
+    Rig r;
+    r.radio.begin();
+    r.radio.update();
+    pickMenuRow(r, 2);
+    r.input.next.dialSteps = 1;
+    r.radio.update();
+    holdFor(r, 100);
+    release(r);
+    r.clock.ms += 16 * 60000 + 31000;
+    r.radio.update();
+    r.radio.update();
+    TEST_ASSERT_TRUE(r.radio.asleep());
+    holdFor(r, 2000);
+    release(r);
+    TEST_ASSERT_FALSE(r.radio.asleep());
+    TEST_ASSERT_FALSE(r.radio.menuOpen());
+}
+
+void test_screen_dims_at_night() {
+    Rig r;
+    r.settings.ints["nightlvl"] = 20;
+    r.clock.t = kMondaySec + 21 * 3600 + 59 * 60;  // 21:59
+    r.radio.begin();
+    r.radio.update();
+    TEST_ASSERT_EQUAL_FLOAT(1, r.display.state.brightness);
+    r.clock.t += 60;  // 22:00
+    r.radio.update();
+    TEST_ASSERT_EQUAL_FLOAT(0.2f, r.display.state.brightness);
+}
+
+void test_daylight_saving_moves_the_clock() {
+    Rig r;
+    r.settings.ints["dst"] = 1;
+    r.settings.ints["ondaylight"] = 0;
+    // Sun 14 Mar 2027 01:59:30, standard time.
+    r.clock.t = (20891LL) * 86400 + 1 * 3600 + 59 * 60 + 30;
+    r.radio.begin();
+    r.radio.update();
+    TEST_ASSERT_EQUAL(0, r.clock.sets);
+    r.clock.t += 30;  // 02:00
+    r.radio.update();
+    TEST_ASSERT_EQUAL(1, r.clock.sets);
+    TEST_ASSERT_EQUAL(3, r.display.state.hour);
+    TEST_ASSERT_EQUAL(1, r.settings.ints["ondaylight"]);
+    r.clock.t += 60;
+    r.radio.update();
+    TEST_ASSERT_EQUAL(1, r.clock.sets);  // once
+}
+
+void test_turning_daylight_saving_on_in_summer_keeps_the_time() {
+    Rig r;
+    r.clock.t = 20971LL * 86400 + 12 * 3600;  // Wed 2 Jun 2027 12:00
+    r.radio.begin();
+    r.radio.update();
+    pickMenuRow(r, 5);  // Daylight saving: on
+    TEST_ASSERT_EQUAL_STRING("Auto", r.display.state.rows[5].value);
+    r.clock.t += 120;
+    r.radio.update();
+    TEST_ASSERT_EQUAL(0, r.clock.sets);  // already daylight time: nothing to move
+    TEST_ASSERT_EQUAL(1, r.settings.ints["ondaylight"]);
+}
+
+void test_guide_leaves_out_the_hidden_station_and_tunes() {
+    Rig r;
+    addTwoStations(r.storage);
+    addStation(r.storage, "99_hidden", R"({"name": "Secret", "frequency": 107.9, "hidden": true})", "");
+    r.radio.begin();
+    r.radio.update();
+    pickMenuRow(r, 1);
+    const DisplayState& d = r.display.state;
+    TEST_ASSERT_EQUAL_STRING("Station guide", d.menu);
+    TEST_ASSERT_EQUAL(2, d.rowCount);
+    TEST_ASSERT_EQUAL_STRING("Country", d.rows[0].label);
+    TEST_ASSERT_EQUAL_STRING("95.3", d.rows[1].value);
+    r.input.next.dialSteps = 1;
+    r.radio.update();
+    holdFor(r, 100);
+    release(r);
+    TEST_ASSERT_FALSE(r.radio.menuOpen());
+    TEST_ASSERT_EQUAL(953, r.radio.dial());
+}
+
+void test_now_playing_finds_the_title() {
+    Rig r;
+    addTwoStations(r.storage);
+    r.storage.files["/stations/01_crooner/music/titles.txt"] =
+        "006_b.mp3\tOther - Someone\n007_c.mp3\tStardust - Hoagy Carmichael\n";
+    r.clock.t = kMondaySec + 65;
+    r.radio.begin();
+    r.radio.tuneTo(95.3f);
+    r.radio.update();
+    pickMenuRow(r, 0);
+    r.radio.update();
+    r.radio.update();
+    const DisplayState& d = r.display.state;
+    TEST_ASSERT_EQUAL_STRING("Now playing", d.menu);
+    TEST_ASSERT_EQUAL_STRING("Crooner", d.rows[0].label);
+    TEST_ASSERT_EQUAL_STRING("Stardust", d.rows[2].label);
+    TEST_ASSERT_EQUAL_STRING("Hoagy Carmichael", d.rows[3].label);
+    TEST_ASSERT_EQUAL_STRING("1:05 of 2:00", d.rows[4].label);
+
+    // Breaks between songs say what they are.
+    r.radio.tuneTo(91.5f);  // Country: dj/001_b.mp3 at 1:05
+    r.radio.update();
+    r.radio.update();
+    TEST_ASSERT_EQUAL_STRING("Country", d.rows[0].label);
+    TEST_ASSERT_EQUAL_STRING("The disc jockey", d.rows[2].label);
+
+    // Without titles.txt the file name will do.
+    r.clock.t = kMondaySec + 5;  // Country: music/001_a.mp3
+    r.radio.update();
+    r.radio.update();
+    TEST_ASSERT_EQUAL_STRING("A", d.rows[2].label);
+}
+
+void test_message_comes_from_the_card() {
+    Rig r;
+    r.storage.files["/system/message.txt"] = "For You\nMerry Christmas \xE2\x80\x94 love, me.\n";
+    r.radio.begin();
+    r.radio.update();
+    holdFor(r, 1600);
+    release(r);
+    TEST_ASSERT_EQUAL(10, r.display.state.rowCount);
+    TEST_ASSERT_EQUAL_STRING("For You", r.display.state.rows[8].label);
+    r.input.next.dialSteps = 8;
+    r.radio.update();
+    holdFor(r, 100);
+    release(r);
+    TEST_ASSERT_EQUAL_STRING("For You", r.display.state.menu);
+    TEST_ASSERT_EQUAL_STRING("Merry Christmas -", r.display.state.rows[0].label);
+    TEST_ASSERT_EQUAL_STRING("love, me.", r.display.state.rows[1].label);
 }
 
 void test_display_shows_station_and_volume() {
@@ -355,6 +543,14 @@ int main() {
     RUN_TEST(test_knob_drives_the_menu_not_the_dial);
     RUN_TEST(test_hold_inside_the_menu_goes_back);
     RUN_TEST(test_menu_closes_after_a_while_untouched);
+    RUN_TEST(test_sleep_timer_fades_out_and_any_touch_wakes_it);
+    RUN_TEST(test_sleep_wake_by_holding_the_button_does_not_open_the_menu);
+    RUN_TEST(test_screen_dims_at_night);
+    RUN_TEST(test_daylight_saving_moves_the_clock);
+    RUN_TEST(test_turning_daylight_saving_on_in_summer_keeps_the_time);
+    RUN_TEST(test_guide_leaves_out_the_hidden_station_and_tunes);
+    RUN_TEST(test_now_playing_finds_the_title);
+    RUN_TEST(test_message_comes_from_the_card);
     RUN_TEST(test_display_shows_station_and_volume);
     RUN_TEST(test_display_gets_audio_even_with_volume_down);
     RUN_TEST(test_dial_restored_at_boot);

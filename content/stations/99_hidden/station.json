@@ -1,6 +1,7 @@
 {
   "name": "Emergency Broadcast",
   "frequency": 107.9,
+  "hidden": true,
   "no_repeat_hours": { "*": 0 },
   "pattern": [
     { "pick": "broadcast" },

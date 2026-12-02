@@ -10,6 +10,8 @@
 //   bootlog                      how far this and the previous power-on got
 //   usbdrive                     what the last USB drive session did
 //   i2c                          SDA/SCL idle levels and every device on the bus
+//   info                         what the hidden menu's Radio info page shows
+//   prefs                        the hidden menu's saved settings
 
 #include <Arduino.h>
 
@@ -82,7 +84,10 @@ public:
         Serial.printf("OLED: %s\n", hasOled ? "found" : "not found");
         return tft.begin();
     }
-    void show(const radio::DisplayState& state) override { tft.show(state); }
+    void show(const radio::DisplayState& state) override {
+        tft.show(state);
+        oled.setBrightness(state.brightness);
+    }
     void audio(const int16_t* samples, size_t count) override { oled.audio(samples, count); }
 };
 
@@ -90,7 +95,8 @@ Screens display;
 LoggedClock clock_;
 LoggedStorage storage;
 radio::Esp32Settings settings;
-radio::Platform platform{audio, input, display, clock_, storage, settings};
+radio::Esp32System sys(clock_, storage);
+radio::Platform platform{audio, input, display, clock_, storage, settings, sys};
 radio::Radio radioApp(platform);
 
 // The native USB port. The core only creates this object when that port is the
@@ -207,7 +213,7 @@ void runCommand(const char* line) {
             out->println("usage: time YYYY-MM-DD HH:MM[:SS]");
             return;
         }
-        if (!clock_.set(radio::toSeconds(t))) out->println("warning: no RTC; time will be lost at power-off");
+        if (!radioApp.setClock(radio::toSeconds(t))) out->println("warning: no RTC; time will be lost at power-off");
         printTime();
     } else if (std::strcmp(line, "status") == 0) {
         printStatus();
@@ -219,6 +225,16 @@ void runCommand(const char* line) {
         bootLog.report(*out);
     } else if (std::strcmp(line, "usbdrive") == 0) {
         radio::reportUsbDrive(*out);
+    } else if (std::strcmp(line, "info") == 0) {
+        const radio::System::Info i = sys.info();
+        out->printf("card: %llu MB, free: %s%llu MB, clock chip: %s, firmware: %s (took %u ms)\n",
+                    i.cardBytes / 1000000, i.hasFree ? "" : "? ", i.freeBytes / 1000000,
+                    i.clockChip ? "yes" : "no", i.build, sys.lastInfoUs() / 1000);
+    } else if (std::strcmp(line, "prefs") == 0) {
+        const radio::Prefs& p = radioApp.currentPrefs();
+        out->printf("brightness %d%%, night dim %d%% %02d:00-%02d:00, daylight saving %s (%s now), %s\n",
+                    p.brightness, p.nightLevel, p.nightFrom, p.nightUntil, p.dst ? "auto" : "off",
+                    p.onDaylight ? "daylight" : "standard", radioApp.asleep() ? "asleep" : "awake");
     } else if (std::strcmp(line, "i2c") == 0) {
         printI2c();
     } else if (std::strncmp(line, "volume ", 7) == 0) {
@@ -228,7 +244,7 @@ void runCommand(const char* line) {
         radioApp.tuneTo(static_cast<float>(std::atof(line + 5)));
         printStatus();
     } else {
-        out->println("commands: time YYYY-MM-DD HH:MM[:SS] | tune MHZ | volume 0..1 | status | audio | display | bootlog | usbdrive | i2c");
+        out->println("commands: time YYYY-MM-DD HH:MM[:SS] | tune MHZ | volume 0..1 | status | audio | display | bootlog | usbdrive | i2c | info | prefs");
     }
 }
 
